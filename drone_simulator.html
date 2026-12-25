@@ -55,6 +55,21 @@
             overflow: hidden;
         }
         
+        #warningBanner {
+            position: absolute;
+            top: 15px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(255, 68, 68, 0.92);
+            color: #fff;
+            padding: 10px 20px;
+            border-radius: 5px;
+            font-size: 16px;
+            font-weight: bold;
+            z-index: 50;
+            white-space: nowrap;
+        }
+        
         #sidebar {
             width: 250px;
             background: rgba(0, 0, 0, 0.4);
@@ -241,22 +256,32 @@
     <div id="gameContainer">
         <div id="header">
             <h1>🚁 ДРОН-СИМУЛЯТОР 3D</h1>
-            <p>Образовательный проект в сфере БАС | Номинация 5</p>
+            <p>Образовательный проект в сфере БАС | Номинации 1–5</p>
         </div>
         
         <div id="gameArea">
             <div id="canvasWrapper">
+                <div id="warningBanner" class="hidden"></div>
+                
                 <div id="startScreen">
                     <h2>Добро пожаловать, пилот!</h2>
-                    <p>Управляйте дроном в 3D, выполняйте миссии и учите правила безопасного полёта</p>
+                    <p>3D-симулятор БАС: маршрутная миссия, поиск объектов, geofencing, failsafe и доставка груза</p>
                     <div class="instructions">
                         <h3>Управление:</h3>
                         <ul>
                             <li><strong>W / ↑</strong> — Вперёд, <strong>S / ↓</strong> — Назад</li>
                             <li><strong>A / ←</strong> — Поворот влево, <strong>D / →</strong> — Поворот вправо</li>
                             <li><strong>Пробел</strong> — Выше, <strong>Shift</strong> — Ниже</li>
-                            <li><strong>Enter</strong> — Посадка (в зелёной зоне)</li>
-                            <li><strong>Кнопка «Камера»</strong> — вид FPV / Сверху</li>
+                            <li><strong>Enter</strong> — Посадка / доставка груза</li>
+                            <li><strong>Камера</strong> — вид FPV / Сверху</li>
+                        </ul>
+                        <h3 style="margin-top:15px;">Миссии:</h3>
+                        <ul>
+                            <li>Лети через точки маршрута (жёлтые столбы)</li>
+                            <li>Найди оранжевые объекты на земле</li>
+                            <li>Доставь груз в белую зону с красным крестом</li>
+                            <li>Не выходи за красную зону geofencing</li>
+                            <li>При заряде &lt;20% включится failsafe-автовозврат</li>
                         </ul>
                     </div>
                     <button class="btn primary" onclick="startGame()">Начать полёт</button>
@@ -302,10 +327,22 @@
                 </div>
                 
                 <div class="panel">
-                    <h3>Миссия</h3>
+                    <h3>Миссии</h3>
                     <div class="stat">
-                        <span class="stat-label">Статус:</span>
-                        <span class="stat-value" id="missionStatus">Ожидание</span>
+                        <span class="stat-label">Маршрут:</span>
+                        <span class="stat-value" id="routeProgress">0/5</span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">Обнаружено:</span>
+                        <span class="stat-value" id="foundProgress">0/6</span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">Груз:</span>
+                        <span class="stat-value" id="cargoStatus">На борту</span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">Нарушения:</span>
+                        <span class="stat-value" id="violations">0</span>
                     </div>
                     <div class="stat">
                         <span class="stat-label">Счёт:</span>
@@ -315,6 +352,11 @@
                         <span class="stat-label">Время:</span>
                         <span class="stat-value" id="timer">00:00</span>
                     </div>
+                </div>
+                
+                <div class="panel">
+                    <h3>Карта данных</h3>
+                    <canvas id="minimap" width="160" height="160" style="width:160px;height:160px;"></canvas>
                 </div>
                 
                 <div class="panel">
@@ -350,6 +392,7 @@
     <script>
         const MAP_W = 800;
         const MAP_H = 600;
+        const GEOFENCE_R = 360;
         const wrapper = document.getElementById('canvasWrapper');
         
         const scene = new THREE.Scene();
@@ -413,7 +456,26 @@
             droneModel.add(rotor);
             rotors.push(rotor);
         }
+        
+        const cargoGroup = new THREE.Group();
+        cargoGroup.add(new THREE.Mesh(
+            new THREE.BoxGeometry(5, 5, 5),
+            new THREE.MeshLambertMaterial({ color: 0xffffff })
+        ));
+        cargoGroup.add(new THREE.Mesh(
+            new THREE.BoxGeometry(5.2, 1.5, 1.5),
+            new THREE.MeshLambertMaterial({ color: 0xff0000 })
+        ));
+        cargoGroup.add(new THREE.Mesh(
+            new THREE.BoxGeometry(1.5, 5.2, 1.5),
+            new THREE.MeshLambertMaterial({ color: 0xff0000 })
+        ));
+        cargoGroup.position.y = -5;
+        droneModel.add(cargoGroup);
         scene.add(droneModel);
+        
+        const minimapCanvas = document.getElementById('minimap');
+        const minimapCtx = minimapCanvas.getContext('2d');
         
         let gameState = {
             running: false,
@@ -430,6 +492,16 @@
             landingZones: [],
             shops: [],
             cars: [],
+            route: [],
+            routeIndex: 0,
+            objects: [],
+            foundCount: 0,
+            medicalZone: { x: 100, y: 100, size: 70 },
+            delivered: false,
+            failsafe: false,
+            violations: 0,
+            wasOutside: false,
+            wasHigh: false,
             droneTilt: 0,
             heading: 0,
             forwardSpeed: 0,
@@ -485,16 +557,27 @@
                 battery: 100,
                 isFlying: false
             };
-            gameState.obstacles = [];
-            gameState.landingZones = [];
             gameState.score = 0;
             gameState.time = 0;
+            gameState.routeIndex = 0;
+            gameState.foundCount = 0;
+            gameState.delivered = false;
+            gameState.failsafe = false;
+            gameState.violations = 0;
+            gameState.heading = 0;
+            gameState.droneTilt = 0;
+            gameState.forwardSpeed = 0;
+            cargoGroup.visible = true;
             startGame();
         }
         
         function generateLevel() {
             gameState.obstacles = [];
             gameState.landingZones = [];
+            gameState.shops = [];
+            gameState.cars = [];
+            gameState.route = [];
+            gameState.objects = [];
             
             for (let i = 0; i < 8; i++) {
                 gameState.obstacles.push({
@@ -513,7 +596,6 @@
                 active: true
             });
             
-            gameState.shops = [];
             const shopColors = [0xffaa00, 0xff6688, 0x66ccff, 0x99ff66];
             for (let i = 0; i < 4; i++) {
                 gameState.shops.push({
@@ -523,7 +605,6 @@
                 });
             }
             
-            gameState.cars = [];
             const carColors = [0xff4444, 0xffaa00, 0x4488ff, 0xffffff, 0xff88cc, 0x44ff88];
             for (let i = 0; i < 8; i++) {
                 gameState.cars.push({
@@ -531,6 +612,21 @@
                     y: 80 + Math.random() * (MAP_H - 160),
                     speed: (Math.random() > 0.5 ? 1 : -1) * (1 + Math.random() * 2),
                     color: carColors[i % carColors.length]
+                });
+            }
+            
+            for (let i = 0; i < 5; i++) {
+                gameState.route.push({
+                    x: 100 + Math.random() * (MAP_W - 200),
+                    y: 100 + Math.random() * (MAP_H - 200)
+                });
+            }
+            
+            for (let i = 0; i < 6; i++) {
+                gameState.objects.push({
+                    x: 60 + Math.random() * (MAP_W - 120),
+                    y: 60 + Math.random() * (MAP_H - 120),
+                    found: false
                 });
             }
             
@@ -609,6 +705,47 @@
                 car.mesh = carGroup;
             }
             
+            const mz = gameState.medicalZone;
+            const medPlane = new THREE.Mesh(
+                new THREE.PlaneGeometry(mz.size, mz.size),
+                new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide })
+            );
+            medPlane.rotation.x = -Math.PI / 2;
+            medPlane.position.set(mz.x - MAP_W / 2, 1, mz.y - MAP_H / 2);
+            worldGroup.add(medPlane);
+            const cross1 = new THREE.Mesh(
+                new THREE.BoxGeometry(mz.size * 0.6, 1, mz.size * 0.18),
+                new THREE.MeshBasicMaterial({ color: 0xff0000 })
+            );
+            cross1.position.set(mz.x - MAP_W / 2, 2, mz.y - MAP_H / 2);
+            worldGroup.add(cross1);
+            const cross2 = new THREE.Mesh(
+                new THREE.BoxGeometry(mz.size * 0.18, 1, mz.size * 0.6),
+                new THREE.MeshBasicMaterial({ color: 0xff0000 })
+            );
+            cross2.position.set(mz.x - MAP_W / 2, 2, mz.y - MAP_H / 2);
+            worldGroup.add(cross2);
+            
+            gameState.route.forEach((wp, i) => {
+                const mesh = new THREE.Mesh(
+                    new THREE.CylinderGeometry(6, 6, 50, 12),
+                    new THREE.MeshLambertMaterial({ color: i === 0 ? 0x00ff88 : 0xffaa00 })
+                );
+                mesh.position.set(wp.x - MAP_W / 2, 25, wp.y - MAP_H / 2);
+                worldGroup.add(mesh);
+                wp.mesh = mesh;
+            });
+            
+            gameState.objects.forEach(o => {
+                const mesh = new THREE.Mesh(
+                    new THREE.ConeGeometry(5, 12, 12),
+                    new THREE.MeshLambertMaterial({ color: 0xff6600 })
+                );
+                mesh.position.set(o.x - MAP_W / 2, 6, o.y - MAP_H / 2);
+                worldGroup.add(mesh);
+                o.mesh = mesh;
+            });
+            
             scene.add(worldGroup);
         }
         
@@ -621,9 +758,15 @@
             updateCamera();
             renderer.render(scene, camera);
             updateUI();
+            updateMinimap();
+            updateWarnings();
             
             gameState.time += 0.016;
             gameState.drone.battery -= 0.02;
+            
+            if (gameState.drone.battery < 20 && !gameState.failsafe) {
+                gameState.failsafe = true;
+            }
             
             if (gameState.drone.battery <= 0) {
                 endGame('Аккумулятор разрядился!');
@@ -633,10 +776,52 @@
             requestAnimationFrame(gameLoop);
         }
         
+        function failsafeRTH() {
+            const drone = gameState.drone;
+            const zone = gameState.landingZones[0];
+            const tx = zone.x + zone.width / 2;
+            const ty = zone.y + zone.height / 2;
+            const dx = tx - drone.x;
+            const dy = ty - drone.y;
+            const dist = Math.hypot(dx, dy);
+            
+            const targetHeading = Math.atan2(dx, -dy);
+            let diff = targetHeading - gameState.heading;
+            while (diff > Math.PI) diff -= 2 * Math.PI;
+            while (diff < -Math.PI) diff += 2 * Math.PI;
+            gameState.heading += Math.max(-0.05, Math.min(0.05, diff));
+            
+            const speed = 2.5;
+            drone.x += Math.sin(gameState.heading) * speed;
+            drone.y -= Math.cos(gameState.heading) * speed;
+            drone.speedX = Math.sin(gameState.heading) * speed;
+            drone.speedY = -Math.cos(gameState.heading) * speed;
+            gameState.forwardSpeed = speed;
+            
+            if (dist < 80) {
+                drone.altitude -= 1;
+            }
+            
+            drone.x = Math.max(20, Math.min(MAP_W - 20, drone.x));
+            drone.y = Math.max(20, Math.min(MAP_H - 20, drone.y));
+            drone.altitude = Math.max(0, drone.altitude);
+            
+            if (dist < 30 && drone.altitude <= 2) {
+                gameState.score += 100;
+                endGame('FAILSAFE: автоматическая посадка выполнена! +100');
+            }
+        }
+        
         function update() {
             const drone = gameState.drone;
             const keys = gameState.keys;
             const speed = 2;
+            
+            if (gameState.failsafe) {
+                failsafeRTH();
+                checkCollisions();
+                return;
+            }
             
             if (keys['a'] || keys['arrowleft']) {
                 gameState.heading -= 0.03;
@@ -655,6 +840,7 @@
             drone.speedX = Math.sin(gameState.heading) * forwardSpeed;
             drone.speedY = -Math.cos(gameState.heading) * forwardSpeed;
             gameState.forwardSpeed = forwardSpeed;
+            
             if (keys[' ']) {
                 drone.altitude += 1;
                 drone.battery -= 0.05;
@@ -669,6 +855,32 @@
             
             if (gameState.windEnabled) {
                 drone.x += Math.sin(gameState.time) * 0.5;
+            }
+            
+            if (gameState.routeIndex < gameState.route.length) {
+                const wp = gameState.route[gameState.routeIndex];
+                if (Math.hypot(drone.x - wp.x, drone.y - wp.y) < 40) {
+                    wp.mesh.material.color.set(0x555555);
+                    gameState.routeIndex++;
+                    gameState.score += 20;
+                    if (gameState.routeIndex < gameState.route.length) {
+                        gameState.route[gameState.routeIndex].mesh.material.color.set(0x00ff88);
+                    } else {
+                        gameState.score += 100;
+                    }
+                }
+            }
+            
+            for (const o of gameState.objects) {
+                if (!o.found && Math.hypot(drone.x - o.x, drone.y - o.y) < 40 && drone.altitude < 80) {
+                    o.found = true;
+                    o.mesh.material.color.set(0x00ff88);
+                    gameState.foundCount++;
+                    gameState.score += 10;
+                    if (gameState.foundCount === gameState.objects.length) {
+                        gameState.score += 100;
+                    }
+                }
             }
             
             checkCollisions();
@@ -754,6 +966,10 @@
             document.getElementById('posX').textContent = Math.round(drone.x);
             document.getElementById('posY').textContent = Math.round(drone.y);
             document.getElementById('battery').textContent = Math.round(drone.battery) + '%';
+            document.getElementById('routeProgress').textContent = gameState.routeIndex + '/' + gameState.route.length;
+            document.getElementById('foundProgress').textContent = gameState.foundCount + '/' + gameState.objects.length;
+            document.getElementById('cargoStatus').textContent = gameState.delivered ? 'Доставлен' : 'На борту';
+            document.getElementById('violations').textContent = gameState.violations;
             document.getElementById('score').textContent = gameState.score;
             document.getElementById('obstacles').textContent = gameState.obstacles.length;
             document.getElementById('landingZones').textContent = gameState.landingZones.length;
@@ -778,6 +994,99 @@
             }
         }
         
+        function updateMinimap() {
+            const g = minimapCtx;
+            const S = 160;
+            const sx = x => x / MAP_W * S;
+            const sy = y => y / MAP_H * S;
+            
+            g.fillStyle = '#0a1a0a';
+            g.fillRect(0, 0, S, S);
+            
+            g.strokeStyle = '#ff4444';
+            g.lineWidth = 1;
+            g.beginPath();
+            g.arc(sx(MAP_W / 2), sy(MAP_H / 2), GEOFENCE_R / MAP_W * S, 0, Math.PI * 2);
+            g.stroke();
+            
+            const lz = gameState.landingZones[0];
+            if (lz) {
+                g.fillStyle = '#00ff88';
+                g.fillRect(sx(lz.x), sy(lz.y), lz.width / MAP_W * S, lz.height / MAP_H * S);
+            }
+            
+            const mz = gameState.medicalZone;
+            g.fillStyle = '#ffffff';
+            g.fillRect(sx(mz.x - mz.size / 2), sy(mz.y - mz.size / 2), mz.size / MAP_W * S, mz.size / MAP_H * S);
+            
+            gameState.route.forEach((wp, i) => {
+                g.fillStyle = i < gameState.routeIndex ? '#555555' : (i === gameState.routeIndex ? '#00ff88' : '#ffaa00');
+                g.beginPath();
+                g.arc(sx(wp.x), sy(wp.y), 3, 0, Math.PI * 2);
+                g.fill();
+            });
+            
+            gameState.objects.forEach(o => {
+                if (o.found) {
+                    g.fillStyle = '#00ff88';
+                    g.beginPath();
+                    g.arc(sx(o.x), sy(o.y), 2, 0, Math.PI * 2);
+                    g.fill();
+                }
+            });
+            
+            g.save();
+            g.translate(sx(gameState.drone.x), sy(gameState.drone.y));
+            g.rotate(gameState.heading);
+            g.fillStyle = '#00d4ff';
+            g.beginPath();
+            g.moveTo(0, -6);
+            g.lineTo(4, 5);
+            g.lineTo(-4, 5);
+            g.closePath();
+            g.fill();
+            g.restore();
+        }
+        
+        function updateWarnings() {
+            const drone = gameState.drone;
+            let warning = '';
+            
+            const distC = Math.hypot(drone.x - MAP_W / 2, drone.y - MAP_H / 2);
+            const outside = distC > GEOFENCE_R;
+            if (outside && !gameState.wasOutside) {
+                gameState.violations++;
+            }
+            gameState.wasOutside = outside;
+            if (outside) {
+                warning = 'ВНИМАНИЕ: ВЫХОД ИЗ ЗОНЫ ПОЛЁТОВ!';
+            }
+            
+            if (drone.altitude > 150) {
+                if (!gameState.wasHigh) {
+                    gameState.violations++;
+                }
+                gameState.wasHigh = true;
+                if (!warning) {
+                    warning = 'ВНИМАНИЕ: ПРЕВЫШЕНИЕ ВЫСОТЫ!';
+                }
+            } else {
+                gameState.wasHigh = false;
+            }
+            
+            if (gameState.failsafe) {
+                warning = 'FAILSAFE: АВТОМАТИЧЕСКИЙ ВОЗВРАТ НА ПОСАДКУ';
+            }
+            
+            const banner = document.getElementById('warningBanner');
+            if (warning) {
+                banner.textContent = warning;
+                banner.classList.remove('hidden');
+            } else {
+                banner.classList.add('hidden');
+            }
+        }
+        
         function toggleTakeoff() {
             gameState.drone.isFlying = !gameState.drone.isFlying;
             document.getElementById('btnTakeoff').textContent = 
@@ -798,25 +1107,41 @@
         }
         
         function attemptLanding() {
+            if (gameState.failsafe) return;
             const drone = gameState.drone;
             for (const zone of gameState.landingZones) {
                 if (drone.x > zone.x && drone.x < zone.x + zone.width &&
                     drone.y > zone.y && drone.y < zone.y + zone.height &&
                     drone.altitude < 5) {
-                    gameState.score += 100;
-                    endGame('Посадка успешна! +100 баллов');
+                    const cx = zone.x + zone.width / 2;
+                    const cy = zone.y + zone.height / 2;
+                    const d = Math.hypot(drone.x - cx, drone.y - cy);
+                    const pts = d < 15 ? 150 : d < 35 ? 100 : 50;
+                    gameState.score += pts;
+                    endGame(d < 15 ? 'Идеальная посадка! +150' : 'Посадка успешна! +' + pts);
                     return;
                 }
             }
+            const mz = gameState.medicalZone;
+            if (!gameState.delivered &&
+                drone.x > mz.x - mz.size / 2 && drone.x < mz.x + mz.size / 2 &&
+                drone.y > mz.y - mz.size / 2 && drone.y < mz.y + mz.size / 2 &&
+                drone.altitude < 5) {
+                gameState.delivered = true;
+                cargoGroup.visible = false;
+                gameState.score += 150;
+                endGame('Медицинский груз доставлен! +150');
+                return;
+            }
             if (drone.altitude < 5 && drone.altitude > 0) {
-                endGame('Жёсткая посадка вне зоны!');
+                endGame('Жёсткая посадка вне зон!');
             }
         }
         
         function endGame(message) {
             gameState.running = false;
             document.getElementById('gameOverScreen').classList.remove('hidden');
-            document.getElementById('gameOverTitle').textContent = message.includes('успешна') ? 'Миссия выполнена!' : 'Авария!';
+            document.getElementById('gameOverTitle').textContent = message.includes('успешна') || message.includes('Идеальная') || message.includes('доставлен') || message.includes('FAILSAFE') ? 'Миссия выполнена!' : 'Авария!';
             document.getElementById('gameOverText').textContent = 
                 message + ' | Счёт: ' + gameState.score + ' | Время: ' + 
                 Math.floor(gameState.time) + ' сек';
