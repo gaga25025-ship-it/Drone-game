@@ -304,7 +304,7 @@
                 </div>
             </div>
             
-            <div id="sidebar">
+            <div id="sidebar" class="hidden">
                 <div class="panel">
                     <h3>Телеметрия</h3>
                     <div class="stat">
@@ -549,6 +549,7 @@
         
         function startGame() {
             document.getElementById('startScreen').classList.add('hidden');
+            document.getElementById('sidebar').classList.remove('hidden');
             gameState.running = true;
             gameState.drone.isFlying = true;
             gameState.drone.altitude = 30;
@@ -1150,6 +1151,7 @@
         
         function endGame(message) {
             gameState.running = false;
+            document.getElementById('sidebar').classList.add('hidden');
             document.getElementById('gameOverScreen').classList.remove('hidden');
             document.getElementById('gameOverTitle').textContent = message.includes('успешна') || message.includes('Идеальная') || message.includes('доставлен') || message.includes('FAILSAFE') ? 'Миссия выполнена!' : 'Авария!';
             document.getElementById('gameOverText').textContent = 
