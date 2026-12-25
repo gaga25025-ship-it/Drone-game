@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Дрон-Симулятор | БАС Образовательный проект</title>
+    <title>Дрон-Симулятор 3D | БАС Образовательный проект</title>
     <style>
         * {
             margin: 0;
@@ -52,12 +52,7 @@
             flex: 1;
             position: relative;
             background: #0a0a1a;
-        }
-        
-        canvas {
-            display: block;
-            width: 100%;
-            height: 100%;
+            overflow: hidden;
         }
         
         #sidebar {
@@ -240,29 +235,28 @@
             display: none !important;
         }
     </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 </head>
 <body>
     <div id="gameContainer">
         <div id="header">
-            <h1>🚁 ДРОН-СИМУЛЯТОР</h1>
+            <h1>🚁 ДРОН-СИМУЛЯТОР 3D</h1>
             <p>Образовательный проект в сфере БАС | Номинация 5</p>
         </div>
         
         <div id="gameArea">
             <div id="canvasWrapper">
-                <canvas id="gameCanvas"></canvas>
-                
                 <div id="startScreen">
                     <h2>Добро пожаловать, пилот!</h2>
-                    <p>Управляйте дроном, выполняйте миссии и учите правила безопасного полёта</p>
+                    <p>Управляйте дроном в 3D, выполняйте миссии и учите правила безопасного полёта</p>
                     <div class="instructions">
                         <h3>Управление:</h3>
                         <ul>
                             <li><strong>W / ↑</strong> — Вперёд, <strong>S / ↓</strong> — Назад</li>
                             <li><strong>A / ←</strong> — Влево, <strong>D / →</strong> — Вправо</li>
                             <li><strong>R</strong> — Набрать высоту, <strong>F</strong> — Снизиться</li>
-                            <li><strong>Пробел</strong> — Посадка (в зоне посадки)</li>
-                            <li><strong>Кнопка «Камера»</strong> — вид Сверху / FPV (от первого лица)</li>
+                            <li><strong>Пробел</strong> — Посадка (в зелёной зоне)</li>
+                            <li><strong>Кнопка «Камера»</strong> — вид FPV / Сверху</li>
                         </ul>
                     </div>
                     <button class="btn primary" onclick="startGame()">Начать полёт</button>
@@ -354,14 +348,42 @@
     </div>
     
     <script>
-        const canvas = document.getElementById('gameCanvas');
-        const ctx = canvas.getContext('2d');
+        const MAP_W = 800;
+        const MAP_H = 600;
+        const wrapper = document.getElementById('canvasWrapper');
+        
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x8fc3e8);
+        scene.fog = new THREE.Fog(0x8fc3e8, 400, 1500);
+        
+        const camera = new THREE.PerspectiveCamera(70, wrapper.offsetWidth / wrapper.offsetHeight, 0.1, 3000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(wrapper.offsetWidth, wrapper.offsetHeight);
+        wrapper.appendChild(renderer.domElement);
+        
+        scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+        const sun = new THREE.DirectionalLight(0xffffff, 0.8);
+        sun.position.set(300, 500, 200);
+        scene.add(sun);
+        
+        const ground = new THREE.Mesh(
+            new THREE.PlaneGeometry(4000, 4000),
+            new THREE.MeshLambertMaterial({ color: 0x4a7a4a })
+        );
+        ground.rotation.x = -Math.PI / 2;
+        scene.add(ground);
+        
+        const grid = new THREE.GridHelper(4000, 80, 0x2e552e, 0x2e552e);
+        scene.add(grid);
+        
+        let worldGroup = new THREE.Group();
+        scene.add(worldGroup);
         
         let gameState = {
             running: false,
             drone: {
-                x: 400,
-                y: 300,
+                x: MAP_W / 2,
+                y: MAP_H / 2,
                 altitude: 0,
                 speedX: 0,
                 speedY: 0,
@@ -378,9 +400,11 @@
         };
         
         function resizeCanvas() {
-            const wrapper = document.getElementById('canvasWrapper');
-            canvas.width = wrapper.offsetWidth;
-            canvas.height = wrapper.offsetHeight;
+            const w = wrapper.offsetWidth;
+            const h = wrapper.offsetHeight;
+            renderer.setSize(w, h);
+            camera.aspect = w / h;
+            camera.updateProjectionMatrix();
         }
         
         window.addEventListener('resize', resizeCanvas);
@@ -402,7 +426,7 @@
             document.getElementById('startScreen').classList.add('hidden');
             gameState.running = true;
             gameState.drone.isFlying = true;
-            gameState.drone.altitude = 10;
+            gameState.drone.altitude = 30;
             generateLevel();
             gameLoop();
         }
@@ -410,8 +434,8 @@
         function restartGame() {
             document.getElementById('gameOverScreen').classList.add('hidden');
             gameState.drone = {
-                x: 400,
-                y: 300,
+                x: MAP_W / 2,
+                y: MAP_H / 2,
                 altitude: 0,
                 speedX: 0,
                 speedY: 0,
@@ -429,30 +453,67 @@
             gameState.obstacles = [];
             gameState.landingZones = [];
             
-            for (let i = 0; i < 5; i++) {
+            for (let i = 0; i < 8; i++) {
                 gameState.obstacles.push({
-                    x: Math.random() * (canvas.width - 100) + 50,
-                    y: Math.random() * (canvas.height - 100) + 50,
-                    width: 40 + Math.random() * 40,
-                    height: 40 + Math.random() * 40,
-                    type: 'building'
+                    x: Math.random() * (MAP_W - 120) + 60,
+                    y: Math.random() * (MAP_H - 120) + 60,
+                    width: 40 + Math.random() * 50,
+                    height: 40 + Math.random() * 50
                 });
             }
             
             gameState.landingZones.push({
-                x: canvas.width / 2 - 50,
-                y: canvas.height - 100,
-                width: 100,
-                height: 60,
+                x: MAP_W / 2 - 60,
+                y: MAP_H - 120,
+                width: 120,
+                height: 80,
                 active: true
             });
+            
+            buildWorld();
+        }
+        
+        function buildWorld() {
+            scene.remove(worldGroup);
+            worldGroup = new THREE.Group();
+            
+            for (const obs of gameState.obstacles) {
+                const h = 50 + (obs.width + obs.height) / 2;
+                const mesh = new THREE.Mesh(
+                    new THREE.BoxGeometry(obs.width, h, obs.height),
+                    new THREE.MeshLambertMaterial({ color: 0x6b7a8d })
+                );
+                mesh.position.set(
+                    obs.x + obs.width / 2 - MAP_W / 2,
+                    h / 2,
+                    obs.y + obs.height / 2 - MAP_H / 2
+                );
+                worldGroup.add(mesh);
+            }
+            
+            for (const zone of gameState.landingZones) {
+                const mesh = new THREE.Mesh(
+                    new THREE.PlaneGeometry(zone.width, zone.height),
+                    new THREE.MeshBasicMaterial({ color: 0x00ff88, side: THREE.DoubleSide })
+                );
+                mesh.rotation.x = -Math.PI / 2;
+                mesh.position.set(
+                    zone.x + zone.width / 2 - MAP_W / 2,
+                    1,
+                    zone.y + zone.height / 2 - MAP_H / 2
+                );
+                worldGroup.add(mesh);
+            }
+            
+            scene.add(worldGroup);
         }
         
         function gameLoop() {
             if (!gameState.running) return;
             
             update();
-            draw();
+            updateCamera();
+            renderer.render(scene, camera);
             updateUI();
             
             gameState.time += 0.016;
@@ -497,8 +558,8 @@
                 drone.altitude -= 1;
             }
             
-            drone.x = Math.max(20, Math.min(canvas.width - 20, drone.x));
-            drone.y = Math.max(20, Math.min(canvas.height - 20, drone.y));
+            drone.x = Math.max(20, Math.min(MAP_W - 20, drone.x));
+            drone.y = Math.max(20, Math.min(MAP_H - 20, drone.y));
             drone.altitude = Math.max(0, Math.min(200, drone.altitude));
             
             if (gameState.windEnabled) {
@@ -506,6 +567,21 @@
             }
             
             checkCollisions();
+        }
+        
+        function updateCamera() {
+            const drone = gameState.drone;
+            const wx = drone.x - MAP_W / 2;
+            const wz = drone.y - MAP_H / 2;
+            
+            if (gameState.cameraTopDown) {
+                camera.position.set(wx, 450, wz + 1);
+                camera.lookAt(wx, 0, wz);
+            } else {
+                const h = Math.max(drone.altitude, 2);
+                camera.position.set(wx, h, wz);
+                camera.lookAt(wx, h, wz - 100);
+            }
         }
         
         function checkCollisions() {
@@ -521,208 +597,10 @@
             }
         }
         
-        function draw() {
-            if (gameState.cameraTopDown) {
-                ctx.fillStyle = '#0a0a1a';
-                ctx.fillRect(0, 0, canvas.width, canvas.height);
-                
-                drawGrid();
-                drawLandingZones();
-                drawObstacles();
-                drawDrone();
-            } else {
-                drawFPV();
-            }
-        }
-        
-        function drawGrid() {
-            ctx.strokeStyle = 'rgba(0, 212, 255, 0.1)';
-            ctx.lineWidth = 1;
-            for (let x = 0; x < canvas.width; x += 50) {
-                ctx.beginPath();
-                ctx.moveTo(x, 0);
-                ctx.lineTo(x, canvas.height);
-                ctx.stroke();
-            }
-            for (let y = 0; y < canvas.height; y += 50) {
-                ctx.beginPath();
-                ctx.moveTo(0, y);
-                ctx.lineTo(canvas.width, y);
-                ctx.stroke();
-            }
-        }
-        
-        function drawLandingZones() {
-            for (const zone of gameState.landingZones) {
-                ctx.fillStyle = zone.active ? 'rgba(0, 255, 136, 0.3)' : 'rgba(255, 68, 68, 0.3)';
-                ctx.fillRect(zone.x, zone.y, zone.width, zone.height);
-                ctx.strokeStyle = zone.active ? '#00ff88' : '#ff4444';
-                ctx.lineWidth = 2;
-                ctx.strokeRect(zone.x, zone.y, zone.width, zone.height);
-                ctx.fillStyle = '#fff';
-                ctx.font = '12px Arial';
-                ctx.fillText('ПОСАДКА', zone.x + 20, zone.y + 35);
-            }
-        }
-        
-        function drawObstacles() {
-            for (const obs of gameState.obstacles) {
-                ctx.fillStyle = '#2d2d44';
-                ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
-                ctx.strokeStyle = '#0f3460';
-                ctx.lineWidth = 2;
-                ctx.strokeRect(obs.x, obs.y, obs.width, obs.height);
-            }
-        }
-        
-        function drawDrone() {
-            const drone = gameState.drone;
-            const size = 20;
-            const altitudeScale = drone.altitude / 200;
-            const drawY = drone.y - altitudeScale * 100;
-            
-            ctx.save();
-            ctx.translate(drone.x, drawY);
-            
-            ctx.fillStyle = drone.isFlying ? '#00d4ff' : '#666';
-            ctx.beginPath();
-            ctx.arc(0, 0, size / 2, 0, Math.PI * 2);
-            ctx.fill();
-            
-            ctx.strokeStyle = '#fff';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(-size, -size);
-            ctx.lineTo(size, size);
-            ctx.moveTo(size, -size);
-            ctx.lineTo(-size, size);
-            ctx.stroke();
-            
-            ctx.fillStyle = '#00ff88';
-            ctx.beginPath();
-            ctx.arc(-size, -size, 4, 0, Math.PI * 2);
-            ctx.arc(size, -size, 4, 0, Math.PI * 2);
-            ctx.arc(-size, size, 4, 0, Math.PI * 2);
-            ctx.arc(size, size, 4, 0, Math.PI * 2);
-            ctx.fill();
-            
-            ctx.restore();
-            
-            ctx.fillStyle = 'rgba(0, 212, 255, 0.3)';
-            ctx.beginPath();
-            ctx.ellipse(drone.x, drone.y + 10, 15, 5, 0, 0, Math.PI * 2);
-            ctx.fill();
-        }
-        
-        function drawFPV() {
-            const drone = gameState.drone;
-            const W = canvas.width;
-            const H = canvas.height;
-            const horizon = H * 0.42;
-            const focal = 400;
-            
-            const sky = ctx.createLinearGradient(0, 0, 0, horizon);
-            sky.addColorStop(0, '#0a1a2e');
-            sky.addColorStop(1, '#274b6d');
-            ctx.fillStyle = sky;
-            ctx.fillRect(0, 0, W, horizon);
-            
-            const ground = ctx.createLinearGradient(0, horizon, 0, H);
-            ground.addColorStop(0, '#22331f');
-            ground.addColorStop(1, '#0d160c');
-            ctx.fillStyle = ground;
-            ctx.fillRect(0, horizon, W, H - horizon);
-            
-            ctx.strokeStyle = 'rgba(0, 212, 255, 0.5)';
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(0, horizon);
-            ctx.lineTo(W, horizon);
-            ctx.stroke();
-            
-            const project = (ox, oy, ow) => {
-                const ahead = drone.y - oy;
-                if (ahead < 30) return null;
-                const scale = focal / ahead;
-                return {
-                    x: W / 2 + (ox + ow / 2 - drone.x) * scale,
-                    y: horizon + (focal * drone.altitude) / ahead,
-                    w: ow * scale,
-                    scale: scale
-                };
-            };
-            
-            const items = [];
-            for (const obs of gameState.obstacles) {
-                const p = project(obs.x, obs.y, obs.width);
-                if (p) items.push({ p: p, kind: 'obstacle' });
-            }
-            for (const zone of gameState.landingZones) {
-                const p = project(zone.x, zone.y, zone.width);
-                if (p) items.push({ p: p, kind: 'zone' });
-            }
-            items.sort((a, b) => a.p.scale - b.p.scale);
-            
-            for (const item of items) {
-                const p = item.p;
-                const w = Math.min(p.w, W * 2);
-                const x = p.x - w / 2;
-                if (item.kind === 'obstacle') {
-                    const buildingH = 80 * p.scale;
-                    ctx.fillStyle = '#2d2d44';
-                    ctx.fillRect(x, p.y - buildingH, w, buildingH);
-                    ctx.strokeStyle = '#0f3460';
-                    ctx.lineWidth = 1;
-                    ctx.strokeRect(x, p.y - buildingH, w, buildingH);
-                } else {
-                    ctx.fillStyle = 'rgba(0, 255, 136, 0.35)';
-                    ctx.fillRect(x, p.y - 4, w, 8);
-                    ctx.strokeStyle = '#00ff88';
-                    ctx.strokeRect(x, p.y - 4, w, 8);
-                    if (p.scale > 0.6) {
-                        ctx.fillStyle = '#00ff88';
-                        ctx.font = '14px Arial';
-                        ctx.fillText('ПОСАДКА', p.x - 35, p.y - 12);
-                    }
-                }
-            }
-            
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
-            ctx.lineWidth = 2;
-            const m = 30;
-            const len = 25;
-            ctx.beginPath();
-            ctx.moveTo(m, m + len); ctx.lineTo(m, m); ctx.lineTo(m + len, m);
-            ctx.moveTo(W - m - len, m); ctx.lineTo(W - m, m); ctx.lineTo(W - m, m + len);
-            ctx.moveTo(m, H - m - len); ctx.lineTo(m, H - m); ctx.lineTo(m + len, H - m);
-            ctx.moveTo(W - m - len, H - m); ctx.lineTo(W - m, H - m); ctx.lineTo(W - m, H - m - len);
-            ctx.stroke();
-            
-            ctx.strokeStyle = 'rgba(0, 255, 136, 0.8)';
-            ctx.beginPath();
-            ctx.moveTo(W / 2 - 12, H / 2); ctx.lineTo(W / 2 + 12, H / 2);
-            ctx.moveTo(W / 2, H / 2 - 12); ctx.lineTo(W / 2, H / 2 + 12);
-            ctx.stroke();
-            
-            ctx.fillStyle = '#ff4444';
-            ctx.beginPath();
-            ctx.arc(45, 45, 6, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.fillStyle = '#fff';
-            ctx.font = '14px monospace';
-            ctx.fillText('FPV', 58, 50);
-            
-            ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-            ctx.fillRect(15, H - 45, 230, 30);
-            ctx.fillStyle = '#00ff88';
-            ctx.font = '16px monospace';
-            ctx.fillText('H:' + drone.altitude.toFixed(0) + 'm Bat:' + Math.round(drone.battery) + '%', 25, H - 25);
-        }
-        
         function updateUI() {
             const drone = gameState.drone;
             document.getElementById('altitude').textContent = drone.altitude.toFixed(1) + ' м';
-            document.getElementById('speed').textContent = Math.abs(drone.speedX).toFixed(1) + ' м/с';
+            document.getElementById('speed').textContent = Math.hypot(drone.speedX, drone.speedY).toFixed(1) + ' м/с';
             document.getElementById('posX').textContent = Math.round(drone.x);
             document.getElementById('posY').textContent = Math.round(drone.y);
             document.getElementById('battery').textContent = Math.round(drone.battery) + '%';
@@ -755,7 +633,7 @@
             document.getElementById('btnTakeoff').textContent = 
                 gameState.drone.isFlying ? 'Посадка' : 'Взлёт';
             if (gameState.drone.isFlying && gameState.drone.altitude === 0) {
-                gameState.drone.altitude = 10;
+                gameState.drone.altitude = 30;
             }
         }
         
@@ -781,7 +659,7 @@
                 }
             }
             if (drone.altitude < 5 && drone.altitude > 0) {
-                endGame('Жёсткая посадка вне zones!');
+                endGame('Жёсткая посадка вне зоны!');
             }
         }
         
