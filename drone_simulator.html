@@ -1006,10 +1006,11 @@
         
         function checkCollisions() {
             const drone = gameState.drone;
+            const DR = 12;
             
             for (const obs of gameState.obstacles) {
-                if (drone.x > obs.x && drone.x < obs.x + obs.width &&
-                    drone.y > obs.y && drone.y < obs.y + obs.height &&
+                if (drone.x > obs.x - DR && drone.x < obs.x + obs.width + DR &&
+                    drone.y > obs.y - DR && drone.y < obs.y + obs.height + DR &&
                     drone.altitude < obs.bHeight) {
                     endGame('Столкновение с препятствием!');
                     return;
@@ -1017,8 +1018,8 @@
             }
             
             for (const car of gameState.cars) {
-                const halfX = car.vertical ? 7 : 15;
-                const halfY = car.vertical ? 15 : 7;
+                const halfX = (car.vertical ? 7 : 15) + DR;
+                const halfY = (car.vertical ? 15 : 7) + DR;
                 if (drone.x > car.x - halfX && drone.x < car.x + halfX &&
                     drone.y > car.y - halfY && drone.y < car.y + halfY &&
                     drone.altitude < 20) {
