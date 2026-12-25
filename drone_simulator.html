@@ -80,6 +80,29 @@
             border-radius: 5px;
         }
         
+        #missionBanner {
+            position: absolute;
+            top: 65px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 255, 136, 0.92);
+            color: #000;
+            padding: 10px 20px;
+            border-radius: 5px;
+            font-size: 16px;
+            font-weight: bold;
+            z-index: 45;
+            white-space: nowrap;
+        }
+
+        .mission-list {
+            margin-top: 10px;
+            color: #ccc;
+            font-size: 11px;
+            line-height: 1.5;
+            white-space: pre-line;
+        }
+
         #sidebar {
             width: 250px;
             background: rgba(0, 0, 0, 0.4);
@@ -282,6 +305,7 @@
         <div id="gameArea">
             <div id="canvasWrapper">
                 <div id="warningBanner" class="hidden"></div>
+                <div id="missionBanner" class="hidden"></div>
                 <canvas id="minimap" width="260" height="260"></canvas>
                 
                 <div id="startScreen">
@@ -301,6 +325,7 @@
                             <li>Лети через точки маршрута на крышах зданий</li>
                             <li>На крыше здания подожди 5 секунд — дрон зарядится</li>
                             <li>Доставь груз в белую зону с красным крестом</li>
+                            <li>Лети к цветным меткам: 🔫 военная миссия, «+» медицина и другие объекты дают бонусы</li>
                             <li>Карта зациклена — можно лететь бесконечно</li>
                             <li>Не выходи за красную зону geofencing на карте</li>
                             <li>При заряде &lt;20% включится failsafe-автовозврат</li>
@@ -354,6 +379,11 @@
                         <span class="stat-label">Маршрут:</span>
                         <span class="stat-value" id="routeProgress">0/5</span>
                     </div>
+                    <div class="stat">
+                        <span class="stat-label">Доп. миссии:</span>
+                        <span class="stat-value" id="missionProgress">0/0</span>
+                    </div>
+                    <div id="missionList" class="mission-list"></div>
                     <div class="stat">
                         <span class="stat-label">На крыше:</span>
                         <span class="stat-value" id="roofStatus">—</span>
@@ -411,6 +441,17 @@
         const MAP_H = 1200;
         const ROAD_W = 40;
         const GEOFENCE_R = 700;
+        const MISSION_DEFINITIONS = [
+            { id: 'military', name: 'Военные боеприпасы', icon: '🔫', color: 0xaa66ff, bonus: 100 },
+            { id: 'people', name: 'Поиск людей', icon: '👤', color: 0xffcc00, bonus: 120 },
+            { id: 'disaster', name: 'Повреждения после ЧС', icon: '⚠', color: 0xff6633, bonus: 130 },
+            { id: 'crops', name: 'Карта посевов', icon: '🌱', color: 0x66cc33, bonus: 110 },
+            { id: 'infrastructure', name: 'Дефекты инфраструктуры', icon: '🔧', color: 0x66aaff, bonus: 110 },
+            { id: 'animals', name: 'Наблюдение за животными', icon: '🐾', color: 0x99cc66, bonus: 100 },
+            { id: 'samples', name: 'Пробы воды/воздуха', icon: '💧', color: 0x33ccff, bonus: 100 },
+            { id: 'archaeology', name: 'Археологическая разведка', icon: '🏺', color: 0xcc99ff, bonus: 120 },
+            { id: 'medical', name: 'Медицина', icon: '+', color: 0xff4444, bonus: 150, requiresLanding: true }
+        ];
         const wrapper = document.getElementById('canvasWrapper');
         
         const roadXs = [];
@@ -438,6 +479,49 @@
             return false;
         }
         
+        function isMissionPositionFree(x, y, radius) {
+            if (x < 40 || x > MAP_W - 40 || y < 40 || y > MAP_H - 40) return false;
+            const roadPoints = [[x, y], [x - radius, y], [x + radius, y], [x, y - radius], [x, y + radius]];
+            if (roadPoints.some(p => isOnRoad(p[0], p[1]))) return false;
+            if (Math.hypot(x - MAP_W / 2, y - MAP_H / 2) > GEOFENCE_R - radius - 20) return false;
+            for (const o of gameState.obstacles) {
+                if (x > o.x - radius && x < o.x + o.width + radius &&
+                    y > o.y - radius && y < o.y + o.height + radius) return false;
+            }
+            for (const shop of gameState.shops) {
+                if (x > shop.x - radius && x < shop.x + 50 + radius &&
+                    y > shop.y - radius && y < shop.y + 40 + radius) return false;
+            }
+            for (const tree of gameState.trees) {
+                if (Math.hypot(x - tree.x, y - tree.y) < radius + 15) return false;
+            }
+            for (const zone of gameState.landingZones) {
+                if (x > zone.x - radius && x < zone.x + zone.width + radius &&
+                    y > zone.y - radius && y < zone.y + zone.height + radius) return false;
+            }
+            if (gameState.medicalZone && Math.hypot(x - gameState.medicalZone.x, y - gameState.medicalZone.y) < radius + gameState.medicalZone.size / 2 + 20) return false;
+            for (const target of gameState.missionTargets) {
+                if (Math.hypot(x - target.x, y - target.y) < radius + 55) return false;
+            }
+            return true;
+        }
+
+        function findOpenMissionPosition(radius, offset) {
+            const candidates = [];
+            for (let y = 60; y <= MAP_H - 60; y += 60) {
+                for (let x = 60; x <= MAP_W - 60; x += 60) candidates.push({ x, y });
+            }
+            const start = (offset * 37) % candidates.length;
+            for (let i = 0; i < candidates.length; i++) {
+                const p = candidates[(start + i) % candidates.length];
+                if (isMissionPositionFree(p.x, p.y, radius)) return p;
+            }
+            for (const p of candidates) {
+                if (isMissionPositionFree(p.x, p.y, Math.max(10, radius - 10))) return p;
+            }
+            return { x: MAP_W / 2, y: MAP_H / 2 };
+        }
+
         const scene = new THREE.Scene();
         scene.background = new THREE.Color(0x8fc3e8);
         scene.fog = new THREE.Fog(0x8fc3e8, 400, 1500);
@@ -544,6 +628,7 @@
             shops: [],
             cars: [],
             trees: [],
+            missionTargets: [],
             explored: [],
             route: [],
             routeIndex: 0,
@@ -561,6 +646,8 @@
             forwardSpeed: 0,
             score: 0,
             time: 0,
+            missionMessage: '',
+            missionMessageUntil: 0,
             windEnabled: false,
             cameraTopDown: false,
             keys: {}
@@ -633,6 +720,8 @@
             gameState.landingZones = [];
             gameState.shops = [];
             gameState.cars = [];
+            gameState.trees = [];
+            gameState.missionTargets = [];
             gameState.route = [];
             
             const randBlock = (w, h) => {
@@ -661,7 +750,7 @@
                 range: 250,
                 mesh: null
             });
-            gameState.medicalZone = { x: blockXs[0][0] + 40, y: blockYs[0][0] + 40, size: 60 };
+            gameState.medicalZone = null;
             gameState.explored = new Array(32 * 24).fill(false);
             
             const shopColors = [0xffaa00, 0xff6688, 0x66ccff, 0x99ff66];
@@ -698,9 +787,72 @@
                 gameState.route.push({ x: b.x + b.width / 2, y: b.y + b.height / 2, roof: b.bHeight });
             }
             
+            const medicalPosition = findOpenMissionPosition(45, 0);
+            gameState.medicalZone = { x: medicalPosition.x, y: medicalPosition.y, size: 60 };
+            for (const definition of MISSION_DEFINITIONS) {
+                const target = Object.assign({}, definition, { completed: false, mesh: null });
+                if (target.id === 'medical') {
+                    target.x = gameState.medicalZone.x;
+                    target.y = gameState.medicalZone.y;
+                } else {
+                    const position = findOpenMissionPosition(20, gameState.missionTargets.length + 1);
+                    target.x = position.x;
+                    target.y = position.y;
+                }
+                gameState.missionTargets.push(target);
+            }
+
             buildWorld();
         }
         
+        function makeMissionIconTexture(target) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 128;
+            canvas.height = 128;
+            const ctx = canvas.getContext('2d');
+            ctx.clearRect(0, 0, 128, 128);
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.78)';
+            ctx.beginPath();
+            ctx.arc(64, 64, 56, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#' + target.color.toString(16).padStart(6, '0');
+            ctx.lineWidth = 6;
+            ctx.stroke();
+            ctx.fillStyle = '#ffffff';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.font = target.id === 'medical' ? 'bold 100px sans-serif' : 'bold 72px sans-serif';
+            ctx.fillText(target.icon, 64, 68);
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        function makeMissionMarker(target) {
+            const group = new THREE.Group();
+            const base = new THREE.Mesh(
+                new THREE.CylinderGeometry(12, 12, 2, 16),
+                new THREE.MeshBasicMaterial({ color: target.color })
+            );
+            base.position.y = 1;
+            group.add(base);
+            const beam = new THREE.Mesh(
+                new THREE.CylinderGeometry(2, 2, 24, 8),
+                new THREE.MeshBasicMaterial({ color: target.color, transparent: true, opacity: 0.5 })
+            );
+            beam.position.y = 12;
+            group.add(beam);
+            const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+                map: makeMissionIconTexture(target),
+                transparent: true,
+                depthTest: false
+            }));
+            sprite.position.y = 28;
+            sprite.scale.set(24, 24, 1);
+            group.add(sprite);
+            group.position.set(target.x - MAP_W / 2, 0, target.y - MAP_H / 2);
+            target.mesh = group;
+            return group;
+        }
+
         function buildWorld() {
             scene.remove(worldGroup);
             worldGroup = new THREE.Group();
@@ -847,6 +999,10 @@
             cross2.position.set(mz.x - MAP_W / 2, 2, mz.y - MAP_H / 2);
             worldGroup.add(cross2);
             
+            for (const target of gameState.missionTargets) {
+                worldGroup.add(makeMissionMarker(target));
+            }
+
             gameState.route.forEach((wp, i) => {
                 const mesh = new THREE.Mesh(
                     new THREE.CylinderGeometry(6, 6, 50, 12),
@@ -860,6 +1016,39 @@
             scene.add(worldGroup);
         }
         
+        function showMissionMessage(message) {
+            gameState.missionMessage = message;
+            gameState.missionMessageUntil = gameState.time + 2.5;
+            const banner = document.getElementById('missionBanner');
+            banner.textContent = message;
+            banner.classList.remove('hidden');
+        }
+
+        function completeMission(target) {
+            if (target.completed) return;
+            target.completed = true;
+            gameState.score += target.bonus;
+            if (target.mesh) target.mesh.visible = false;
+            showMissionMessage(target.name + ': +' + target.bonus);
+        }
+
+        function updateMissionTargets() {
+            const drone = gameState.drone;
+            for (const target of gameState.missionTargets) {
+                if (target.completed || target.requiresLanding) continue;
+                if (Math.hypot(drone.x - target.x, drone.y - target.y) < 45) {
+                    completeMission(target);
+                }
+            }
+        }
+
+        function updateMissionMessage() {
+            if (gameState.missionMessage && gameState.time >= gameState.missionMessageUntil) {
+                gameState.missionMessage = '';
+                document.getElementById('missionBanner').classList.add('hidden');
+            }
+        }
+
         function updatePlatform() {
             const lz = gameState.landingZones[0];
             if (!lz) return;
@@ -889,6 +1078,8 @@
             if (!gameState.running) return;
             
             update();
+            updateMissionTargets();
+            updateMissionMessage();
             updateDroneModel();
             animateCars();
             updatePlatform();
@@ -1132,6 +1323,11 @@
             document.getElementById('posY').textContent = Math.round(drone.y);
             document.getElementById('battery').textContent = Math.round(drone.battery) + '%';
             document.getElementById('routeProgress').textContent = gameState.routeIndex + '/' + gameState.route.length;
+            const completedMissions = gameState.missionTargets.filter(target => target.completed).length;
+            document.getElementById('missionProgress').textContent = completedMissions + '/' + gameState.missionTargets.length;
+            document.getElementById('missionList').textContent = gameState.missionTargets.map(target =>
+                (target.completed ? '✓ ' : '• ') + target.icon + ' ' + target.name
+            ).join('\n');
             const roofEl = document.getElementById('roofStatus');
             if (gameState.onRoof) {
                 roofEl.textContent = gameState.roofDone ? 'Готов! Можно лететь' : gameState.roofTimer.toFixed(1) + '/5 с';
@@ -1205,6 +1401,17 @@
                 g.fill();
             });
             
+            for (const target of gameState.missionTargets) {
+                g.fillStyle = target.completed ? '#555555' : '#' + target.color.toString(16).padStart(6, '0');
+                g.beginPath();
+                g.arc(sx(target.x), sy(target.y), 4, 0, Math.PI * 2);
+                g.fill();
+                g.fillStyle = '#000000';
+                g.font = '10px sans-serif';
+                g.textAlign = 'center';
+                g.fillText(target.icon, sx(target.x), sy(target.y) + 3);
+            }
+
             const COLS = 32, ROWS = 24;
             g.fillStyle = 'rgba(0, 0, 0, 0.85)';
             for (let cx = 0; cx < COLS; cx++) {
@@ -1309,7 +1516,12 @@
                 drone.altitude < 5) {
                 gameState.delivered = true;
                 cargoGroup.visible = false;
-                gameState.score += 150;
+                const medicalTarget = gameState.missionTargets.find(target => target.id === 'medical');
+                if (medicalTarget) {
+                    completeMission(medicalTarget);
+                } else {
+                    gameState.score += 150;
+                }
                 endGame('Медицинский груз доставлен! +150');
                 return;
             }
