@@ -432,6 +432,12 @@
         const blockXs = makeBlocks(roadXs, MAP_W);
         const blockYs = makeBlocks(roadYs, MAP_H);
         
+        function isOnRoad(x, y) {
+            for (const rx of roadXs) if (x > rx - ROAD_W / 2 && x < rx + ROAD_W / 2) return true;
+            for (const ry of roadYs) if (y > ry - ROAD_W / 2 && y < ry + ROAD_W / 2) return true;
+            return false;
+        }
+        
         const scene = new THREE.Scene();
         scene.background = new THREE.Color(0x8fc3e8);
         scene.fog = new THREE.Fog(0x8fc3e8, 400, 1500);
@@ -537,6 +543,8 @@
             landingZones: [],
             shops: [],
             cars: [],
+            trees: [],
+            explored: [],
             route: [],
             routeIndex: 0,
             onRoof: false,
@@ -642,16 +650,19 @@
                 gameState.obstacles.push({ x: pos.x, y: pos.y, width: w, height: d, bHeight: 50 + (w + d) / 2 });
             }
             
-            const lzx = blockXs[blockXs.length - 1];
-            const lzy = blockYs[blockYs.length - 1];
+            const lzRoadY = roadYs[0];
             gameState.landingZones.push({
-                x: lzx[0] + 5,
-                y: lzy[0] + 5,
-                width: Math.min(100, lzx[1] - lzx[0] - 10),
-                height: Math.min(70, lzy[1] - lzy[0] - 10),
-                active: true
+                x: MAP_W / 2 - 50,
+                y: lzRoadY - 35,
+                width: 100,
+                height: 70,
+                active: true,
+                baseX: MAP_W / 2 - 50,
+                range: 250,
+                mesh: null
             });
             gameState.medicalZone = { x: blockXs[0][0] + 40, y: blockYs[0][0] + 40, size: 60 };
+            gameState.explored = new Array(32 * 24).fill(false);
             
             const shopColors = [0xffaa00, 0xff6688, 0x66ccff, 0x99ff66];
             for (let i = 0; i < 8; i++) {
@@ -669,6 +680,17 @@
                     speed: (Math.random() > 0.5 ? 1 : -1) * (1 + Math.random() * 2),
                     color: carColors[i % carColors.length]
                 });
+            }
+            
+            for (let i = 0; i < 20; i++) {
+                let pos, tries = 0;
+                do {
+                    pos = randBlock(10, 10);
+                    tries++;
+                } while (tries < 15 && (isOnRoad(pos.x + 5, pos.y + 5) || gameState.obstacles.some(o =>
+                    pos.x + 5 > o.x && pos.x + 5 < o.x + o.width &&
+                    pos.y + 5 > o.y && pos.y + 5 < o.y + o.height)));
+                gameState.trees.push({ x: pos.x + 5, y: pos.y + 5, bHeight: 18 + Math.random() * 10 });
             }
             
             for (let i = 0; i < 5; i++) {
@@ -733,6 +755,24 @@
                 worldGroup.add(mesh);
             }
             
+            for (const t of gameState.trees) {
+                const treeGroup = new THREE.Group();
+                const trunk = new THREE.Mesh(
+                    new THREE.CylinderGeometry(1.5, 2, 8, 6),
+                    new THREE.MeshLambertMaterial({ color: 0x6b4a2a })
+                );
+                trunk.position.y = 4;
+                treeGroup.add(trunk);
+                const foliage = new THREE.Mesh(
+                    new THREE.ConeGeometry(6, 16, 8),
+                    new THREE.MeshLambertMaterial({ color: 0x2e7d32 })
+                );
+                foliage.position.y = 14;
+                treeGroup.add(foliage);
+                treeGroup.position.set(t.x - MAP_W / 2, 0, t.y - MAP_H / 2);
+                worldGroup.add(treeGroup);
+            }
+            
             for (const zone of gameState.landingZones) {
                 const mesh = new THREE.Mesh(
                     new THREE.PlaneGeometry(zone.width, zone.height),
@@ -745,6 +785,7 @@
                     zone.y + zone.height / 2 - MAP_H / 2
                 );
                 worldGroup.add(mesh);
+                zone.mesh = mesh;
             }
             
             for (const shop of gameState.shops) {
@@ -819,12 +860,39 @@
             scene.add(worldGroup);
         }
         
+        function updatePlatform() {
+            const lz = gameState.landingZones[0];
+            if (!lz) return;
+            lz.x = lz.baseX + Math.sin(gameState.time * 0.3) * lz.range;
+            if (lz.mesh) {
+                lz.mesh.position.x = lz.x + lz.width / 2 - MAP_W / 2;
+            }
+        }
+        
+        function exploreMapping() {
+            const drone = gameState.drone;
+            const COLS = 32, ROWS = 24;
+            const cx = Math.floor(drone.x / MAP_W * COLS);
+            const cy = Math.floor(drone.y / MAP_H * ROWS);
+            const R = 3;
+            for (let dx = -R; dx <= R; dx++) {
+                for (let dy = -R; dy <= R; dy++) {
+                    const nx = cx + dx, ny = cy + dy;
+                    if (nx >= 0 && nx < COLS && ny >= 0 && ny < ROWS && dx * dx + dy * dy <= R * R) {
+                        gameState.explored[ny * COLS + nx] = true;
+                    }
+                }
+            }
+        }
+        
         function gameLoop() {
             if (!gameState.running) return;
             
             update();
             updateDroneModel();
             animateCars();
+            updatePlatform();
+            exploreMapping();
             updateCamera();
             renderer.render(scene, camera);
             updateUI();
@@ -1047,6 +1115,13 @@
                     return;
                 }
             }
+            
+            for (const t of gameState.trees) {
+                if (Math.hypot(drone.x - t.x, drone.y - t.y) < 10 && drone.altitude < t.bHeight) {
+                    endGame('Столкновение с деревом!');
+                    return;
+                }
+            }
         }
         
         function updateUI() {
@@ -1098,6 +1173,15 @@
             g.fillStyle = '#0a1a0a';
             g.fillRect(0, 0, S, S);
             
+            g.fillStyle = '#3a3a3a';
+            for (const rx of roadXs) g.fillRect(sx(rx - ROAD_W / 2), 0, ROAD_W / MAP_W * S, S);
+            for (const ry of roadYs) g.fillRect(0, sy(ry - ROAD_W / 2), S, ROAD_W / MAP_H * S);
+            
+            g.fillStyle = '#6b7a8d';
+            for (const o of gameState.obstacles) {
+                g.fillRect(sx(o.x), sy(o.y), o.width / MAP_W * S, o.height / MAP_H * S);
+            }
+            
             g.strokeStyle = '#ff4444';
             g.lineWidth = 1;
             g.beginPath();
@@ -1120,6 +1204,16 @@
                 g.arc(sx(wp.x), sy(wp.y), 3, 0, Math.PI * 2);
                 g.fill();
             });
+            
+            const COLS = 32, ROWS = 24;
+            g.fillStyle = 'rgba(0, 0, 0, 0.85)';
+            for (let cx = 0; cx < COLS; cx++) {
+                for (let cy = 0; cy < ROWS; cy++) {
+                    if (!gameState.explored[cy * COLS + cx]) {
+                        g.fillRect(cx / COLS * S, cy / ROWS * S, S / COLS + 1, S / ROWS + 1);
+                    }
+                }
+            }
             
             g.save();
             g.translate(sx(gameState.drone.x), sy(gameState.drone.y));
