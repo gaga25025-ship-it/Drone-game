@@ -487,6 +487,7 @@
             new THREE.MeshLambertMaterial({ color: 0xff0000 })
         ));
         cargoGroup.position.y = -5;
+        droneModel.add(cargoGroup);
         scene.add(droneModel);
         
         const minimapCanvas = document.getElementById('minimap');
