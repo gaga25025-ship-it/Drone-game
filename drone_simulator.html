@@ -70,6 +70,16 @@
             white-space: nowrap;
         }
         
+        #minimap {
+            position: absolute;
+            bottom: 15px;
+            left: 15px;
+            z-index: 40;
+            background: rgba(0, 0, 0, 0.6);
+            border: 1px solid #0f3460;
+            border-radius: 5px;
+        }
+        
         #sidebar {
             width: 250px;
             background: rgba(0, 0, 0, 0.4);
@@ -272,6 +282,7 @@
         <div id="gameArea">
             <div id="canvasWrapper">
                 <div id="warningBanner" class="hidden"></div>
+                <canvas id="minimap" width="160" height="160"></canvas>
                 
                 <div id="startScreen">
                     <h2>Добро пожаловать, пилот!</h2>
@@ -362,11 +373,6 @@
                         <span class="stat-label">Время:</span>
                         <span class="stat-value" id="timer">00:00</span>
                     </div>
-                </div>
-                
-                <div class="panel">
-                    <h3>Карта данных</h3>
-                    <canvas id="minimap" width="160" height="160" style="width:160px;height:160px;"></canvas>
                 </div>
                 
                 <div class="panel">
@@ -608,9 +614,9 @@
             };
             for (let i = 0; i < 8; i++) {
                 const w = 40 + Math.random() * 50;
-                const h = 40 + Math.random() * 50;
-                const pos = randBlock(w, h);
-                gameState.obstacles.push({ x: pos.x, y: pos.y, width: w, height: h });
+                const d = 40 + Math.random() * 50;
+                const pos = randBlock(w, d);
+                gameState.obstacles.push({ x: pos.x, y: pos.y, width: w, height: d, bHeight: 50 + (w + d) / 2 });
             }
             
             gameState.landingZones.push({
@@ -642,18 +648,13 @@
             }
             
             for (let i = 0; i < 5; i++) {
-                gameState.route.push({
-                    x: 100 + Math.random() * (MAP_W - 200),
-                    y: 100 + Math.random() * (MAP_H - 200)
-                });
+                const pos = randBlock(20, 20);
+                gameState.route.push({ x: pos.x + 10, y: pos.y + 10 });
             }
             
             for (let i = 0; i < 6; i++) {
-                gameState.objects.push({
-                    x: 60 + Math.random() * (MAP_W - 120),
-                    y: 60 + Math.random() * (MAP_H - 120),
-                    found: false
-                });
+                const pos = randBlock(20, 20);
+                gameState.objects.push({ x: pos.x + 10, y: pos.y + 10, found: false });
             }
             
             buildWorld();
@@ -697,7 +698,7 @@
             }
             
             for (const obs of gameState.obstacles) {
-                const h = 50 + (obs.width + obs.height) / 2;
+                const h = obs.bHeight;
                 const tex = windowTexture.clone();
                 tex.needsUpdate = true;
                 tex.repeat.set(Math.max(1, Math.round(obs.width / 20)), Math.max(1, Math.round(h / 20)));
@@ -999,7 +1000,7 @@
             for (const obs of gameState.obstacles) {
                 if (drone.x > obs.x && drone.x < obs.x + obs.width &&
                     drone.y > obs.y && drone.y < obs.y + obs.height &&
-                    drone.altitude < 50) {
+                    drone.altitude < obs.bHeight) {
                     endGame('Столкновение с препятствием!');
                     return;
                 }
