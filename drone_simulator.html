@@ -317,18 +317,29 @@
                             <li><strong>W / ↑</strong> — Вперёд, <strong>S / ↓</strong> — Назад</li>
                             <li><strong>A / ←</strong> — Поворот влево, <strong>D / →</strong> — Поворот вправо</li>
                             <li><strong>Пробел</strong> — Выше, <strong>Shift</strong> — Ниже</li>
-                            <li><strong>Enter</strong> — Посадка / доставка груза</li>
+                            <li><strong>Enter</strong> — Посадка / активация метки / доставка груза</li>
+                            <li><strong>E</strong> — выполнить научную миссию после посадки</li>
                             <li><strong>Камера</strong> — вид FPV / Сверху</li>
                         </ul>
                         <h3 style="margin-top:15px;">Миссии:</h3>
                         <ul>
                             <li>Лети через точки маршрута на крышах зданий</li>
-                            <li>На крыше здания подожди 5 секунд — дрон зарядится</li>
-                            <li>Доставь груз в белую зону с красным крестом</li>
-                            <li>Лети к цветным меткам: 🔫 военная миссия, «+» медицина и другие объекты дают бонусы</li>
+                            <li>Садись на крышу или траву через Enter; на крыше подожди 5 секунд для зарядки. Удар со стеной или машиной — авария</li>
+                            <li>Доставь груз в белую зону с красным крестом; игра продолжится, новый груз появится через 5 секунд</li>
+                            <li>Для всех меток нужна посадка ниже 8 м и Enter; после посадки научную миссию выполняй E</li>
                             <li>Карта зациклена — можно лететь бесконечно</li>
                             <li>Не выходи за красную зону geofencing на карте</li>
                             <li>При заряде &lt;20% включится failsafe-автовозврат</li>
+                        </ul>
+                    </div>
+                    <div class="instructions">
+                        <h3>Обучение и безопасность</h3>
+                        <ul>
+                            <li>Это учебная симуляция: реальные полёты возможны только в разрешённых зонах с необходимыми разрешениями.</li>
+                            <li>Соблюдай geofence и ограничение высоты 150 м; при заряде ниже 20% сработает failsafe.</li>
+                            <li>Не используй симуляцию для слежки, съёмки людей или вреда природе.</li>
+                            <li>Если появилось предупреждение о другом БАС, снизь высоту и покинь зону.</li>
+                            <li>Журнал нарушений помогает обучаться и оценивать риски.</li>
                         </ul>
                     </div>
                     <button class="btn primary" onclick="startGame()">Начать полёт</button>
@@ -417,6 +428,18 @@
                         <span class="stat-value" id="landingZones">1</span>
                     </div>
                 </div>
+                <div class="panel">
+                    <h3>Проект миссии</h3>
+                    <div id="missionBrief" class="mission-list">Подлети к цветной метке, чтобы увидеть описание.</div>
+                </div>
+                <div class="panel">
+                    <h3>Контроль безопасности</h3>
+                    <div class="stat">
+                        <span class="stat-label">Другой БАС:</span>
+                        <span class="stat-value" id="uasStatus">Нет контакта</span>
+                    </div>
+                    <div id="safetyLog" class="mission-list"></div>
+                </div>
             </div>
         </div>
         
@@ -432,6 +455,10 @@
             <div class="control-group">
                 <label>СИМУЛЯЦИЯ</label>
                 <button class="btn" onclick="toggleWind()">Ветер: Off</button>
+            </div>
+            <div class="control-group">
+                <label>ДЕЙСТВИЕ МИССИИ</label>
+                <button class="btn" onclick="performMissionAction()">E: миссия</button>
             </div>
         </div>
     </div>
@@ -452,6 +479,56 @@
             { id: 'archaeology', name: 'Археологическая разведка', icon: '🏺', color: 0xcc99ff, bonus: 120 },
             { id: 'medical', name: 'Медицина', icon: '+', color: 0xff4444, bonus: 150, requiresLanding: true }
         ];
+        const MISSION_BRIEFS = {
+            people: {
+                user: 'Спасательная служба: поиск условного пострадавшего.',
+                constraints: 'Приземлись на метке ниже 8 м; только искусственная метка, без съёмки реальных людей.',
+                legal: 'Симуляция. Реальные полёты требуют разрешений и уведомлений.',
+                ethics: 'Не использовать для слежки; не собирать личные данные.',
+                experiment: 'Проверить посадку, обнаружение метки и фиксацию результата в симуляторе.',
+                action: 'Enter — посадка, затем E — зафиксировать находку',
+                completionMessage: 'Поиск людей: условный пострадавший найден',
+                requiresAction: true
+            },
+            animals: {
+                user: 'Исследователь дикой природы: наблюдение без вмешательства.',
+                constraints: 'Приземлись на искусственной платформе ниже 8 м; реальных животных не приближай.',
+                legal: 'Симуляция с искусственным объектом; реальная съёмка требует разрешений.',
+                ethics: 'Не беспокоить животных и не использовать данные для охоты.',
+                experiment: 'Проверить посадку, наблюдение с платформы и отсутствие вмешательства.',
+                action: 'Enter — посадка, затем E — наблюдение',
+                completionMessage: 'Наблюдение за животными: данные собраны без вмешательства',
+                requiresAction: true
+            },
+            samples: {
+                user: 'Экологическая лаборатория: получение образца воды или воздуха.',
+                constraints: 'Приземлись ниже 8 м; образец искусственный, без реального забора.',
+                legal: 'Симуляция. Реальный забор требует согласования с владельцем территории.',
+                ethics: 'Не загрязняй природные объекты; используй только симулированный образец.',
+                experiment: 'Проверить посадку над меткой, сбор пробы и фиксацию результата.',
+                action: 'Enter — посадка, затем E — взять пробу',
+                completionMessage: 'Проба воды/воздуха: симулированный образец получен',
+                requiresAction: true
+            },
+            archaeology: {
+                user: 'Археолог: бесконтактная разведка условного объекта.',
+                constraints: 'Приземлись ниже 8 м; раскопки и прикосновения запрещены.',
+                legal: 'Симуляция. Реальные работы требуют разрешения владельца и экспертов.',
+                ethics: 'Не повреждать культурный объект и не публиковать его точные координаты.',
+                experiment: 'Проверить бесконтактное сканирование метки в симуляторе.',
+                action: 'Enter — посадка, затем E — провести разведку',
+                completionMessage: 'Археологическая разведка: объект зафиксирован бесконтактно',
+                requiresAction: true
+            },
+            medical: {
+                user: 'Медицинская служба: доставка условного груза первой необходимости.',
+                constraints: 'Посадка только в белой зоне с красным крестом, высота ниже 8 м.',
+                legal: 'Симуляция. Реальная доставка требует разрешений и согласования маршрутов.',
+                ethics: 'Груз условный; не использовать симулятор для реальных угроз.',
+                experiment: 'Проверить точную посадку, доставку и failsafe-возврат в симуляторе.',
+                action: 'Enter — доставить груз'
+            }
+        };
         const wrapper = document.getElementById('canvasWrapper');
         
         const roadXs = [];
@@ -620,6 +697,7 @@
                 altitude: 0,
                 speedX: 0,
                 speedY: 0,
+                verticalSpeed: 0,
                 battery: 100,
                 isFlying: false
             },
@@ -637,8 +715,12 @@
             roofDone: false,
             medicalZone: { x: 90, y: 70, size: 70 },
             delivered: false,
+            medicalCooldown: 0,
             failsafe: false,
             violations: 0,
+            violationLog: [],
+            uasAlert: false,
+            uasContact: null,
             wasOutside: false,
             wasHigh: false,
             droneTilt: 0,
@@ -666,18 +748,30 @@
         window.addEventListener('resize', resizeCanvas);
         resizeCanvas();
         
+        function getKeyName(e) {
+            const codes = {
+                KeyW: 'w', KeyA: 'a', KeyS: 's', KeyD: 'd', KeyE: 'e',
+                ArrowUp: 'arrowup', ArrowDown: 'arrowdown',
+                ArrowLeft: 'arrowleft', ArrowRight: 'arrowright',
+                Space: ' ', ShiftLeft: 'shift', ShiftRight: 'shift', Enter: 'enter'
+            };
+            return codes[e.code] || (e.key || '').toLowerCase();
+        }
+
         document.addEventListener('keydown', (e) => {
-            gameState.keys[e.key.toLowerCase()] = true;
-            if (e.key === ' ') {
-                e.preventDefault();
-            }
-            if (e.key === 'Enter') {
-                attemptLanding();
-            }
+            const key = getKeyName(e);
+            gameState.keys[key] = true;
+            if ((key === ' ' || key.indexOf('arrow') === 0) && e.preventDefault) e.preventDefault();
+            if (key === 'enter') attemptLanding();
+            if (key === 'e') performMissionAction();
         });
         
         document.addEventListener('keyup', (e) => {
-            gameState.keys[e.key.toLowerCase()] = false;
+            gameState.keys[getKeyName(e)] = false;
+        });
+
+        window.addEventListener('blur', () => {
+            gameState.keys = {};
         });
         
         function startGame() {
@@ -698,6 +792,7 @@
                 altitude: 0,
                 speedX: 0,
                 speedY: 0,
+                verticalSpeed: 0,
                 battery: 100,
                 isFlying: false
             };
@@ -708,8 +803,14 @@
             gameState.roofTimer = 0;
             gameState.roofDone = false;
             gameState.delivered = false;
+            gameState.medicalCooldown = 0;
             gameState.failsafe = false;
             gameState.violations = 0;
+            gameState.violationLog = [];
+            gameState.uasAlert = false;
+            gameState.wasOutside = false;
+            gameState.wasHigh = false;
+            gameState.keys = {};
             gameState.heading = 0;
             gameState.droneTilt = 0;
             gameState.forwardSpeed = 0;
@@ -728,6 +829,15 @@
             gameState.trees = [];
             gameState.missionTargets = [];
             gameState.route = [];
+            gameState.uasAlert = false;
+            gameState.violationLog = [];
+            gameState.uasContact = {
+                x: MAP_W / 2 + 250,
+                y: MAP_H / 2 - 250,
+                altitude: 80,
+                active: true,
+                mesh: null
+            };
             
             const randBlock = (w, h) => {
                 const bx = blockXs[Math.floor(Math.random() * blockXs.length)];
@@ -795,7 +905,7 @@
             const medicalPosition = findOpenMissionPosition(45, 0);
             gameState.medicalZone = { x: medicalPosition.x, y: medicalPosition.y, size: 60 };
             for (const definition of MISSION_DEFINITIONS) {
-                const target = Object.assign({}, definition, { completed: false, mesh: null });
+                const target = Object.assign({}, definition, MISSION_BRIEFS[definition.id] || {}, { completed: false, mesh: null });
                 if (target.id === 'medical') {
                     target.x = gameState.medicalZone.x;
                     target.y = gameState.medicalZone.y;
@@ -1008,6 +1118,18 @@
                 worldGroup.add(makeMissionMarker(target));
             }
 
+            if (gameState.uasContact) {
+                const contact = gameState.uasContact;
+                const contactGroup = new THREE.Group();
+                contactGroup.add(new THREE.Mesh(
+                    new THREE.BoxGeometry(8, 2, 8),
+                    new THREE.MeshBasicMaterial({ color: 0xff2222 })
+                ));
+                contactGroup.position.set(contact.x - MAP_W / 2, contact.altitude, contact.y - MAP_H / 2);
+                worldGroup.add(contactGroup);
+                contact.mesh = contactGroup;
+            }
+
             gameState.route.forEach((wp, i) => {
                 const mesh = new THREE.Mesh(
                     new THREE.CylinderGeometry(6, 6, 50, 12),
@@ -1034,16 +1156,59 @@
             target.completed = true;
             gameState.score += target.bonus;
             if (target.mesh) target.mesh.visible = false;
-            showMissionMessage(target.name + ': +' + target.bonus);
+            const message = target.completionMessage || target.name;
+            showMissionMessage(message + ': +' + target.bonus);
         }
 
         function updateMissionTargets() {
             const drone = gameState.drone;
             for (const target of gameState.missionTargets) {
-                if (target.completed || target.requiresLanding) continue;
-                if (Math.hypot(drone.x - target.x, drone.y - target.y) < 45) {
-                    completeMission(target);
+                const distance = Math.hypot(drone.x - target.x, drone.y - target.y);
+                target.nearby = !target.completed && distance < 35;
+                if (target.completed || !target.nearby || drone.altitude > 0) target.landed = false;
+            }
+            for (const zone of gameState.landingZones || []) {
+                const overZone = drone.x > zone.x && drone.x < zone.x + zone.width &&
+                    drone.y > zone.y && drone.y < zone.y + zone.height;
+                if (!overZone || drone.altitude > 0) zone.landingAwarded = false;
+            }
+        }
+
+        function performMissionAction() {
+            if (!gameState.running) return;
+            const drone = gameState.drone;
+            let nearest = null;
+            let nearestDistance = Infinity;
+            for (const target of gameState.missionTargets) {
+                if (target.completed || !target.requiresAction) continue;
+                const distance = Math.hypot(drone.x - target.x, drone.y - target.y);
+                if (distance < 35 && distance < nearestDistance) {
+                    nearest = target;
+                    nearestDistance = distance;
                 }
+            }
+            if (!nearest) {
+                showToast('Подлети к метке научной миссии и приземлись');
+                return;
+            }
+            if (!nearest.landed || drone.altitude !== 0) {
+                showToast('Сначала приземлись на метку: Enter ниже 8 м');
+                return;
+            }
+            completeMission(nearest);
+        }
+
+        function landAtMissionTarget(target) {
+            const drone = gameState.drone;
+            drone.altitude = 0;
+            drone.speedX = 0;
+            drone.speedY = 0;
+            gameState.forwardSpeed = 0;
+            target.landed = true;
+            if (target.requiresAction) {
+                showToast('Посадка выполнена. Нажми E: ' + target.action);
+            } else {
+                completeMission(target);
             }
         }
 
@@ -1052,6 +1217,21 @@
                 gameState.missionMessage = '';
                 document.getElementById('missionBanner').classList.add('hidden');
             }
+        }
+
+        function updateMedicalDelivery() {
+            if (!gameState.delivered) return;
+            gameState.medicalCooldown = Math.max(0, (gameState.medicalCooldown || 0) - 0.016);
+            if (gameState.medicalCooldown > 0) return;
+            gameState.delivered = false;
+            cargoGroup.visible = true;
+            const target = gameState.missionTargets.find(item => item.id === 'medical');
+            if (target) {
+                target.completed = false;
+                target.landed = false;
+                if (target.mesh) target.mesh.visible = true;
+            }
+            showMissionMessage('Новый медицинский груз готов');
         }
 
         function updatePlatform() {
@@ -1079,15 +1259,45 @@
             }
         }
         
+        function addViolation(reason) {
+            if (!gameState.violationLog) gameState.violationLog = [];
+            gameState.violations++;
+            gameState.violationLog.push({ time: gameState.time, reason: reason });
+            if (gameState.violationLog.length > 20) gameState.violationLog.shift();
+        }
+
+        function updateUASContact() {
+            const contact = gameState.uasContact;
+            if (!contact || !contact.active) {
+                gameState.uasAlert = false;
+                return;
+            }
+            contact.x += 0.7;
+            contact.y += 0.35;
+            if (contact.x > MAP_W - 40) contact.x = 40;
+            if (contact.y > MAP_H - 40) contact.y = 40;
+            if (contact.mesh) {
+                contact.mesh.position.set(contact.x - MAP_W / 2, contact.altitude, contact.y - MAP_H / 2);
+            }
+            const drone = gameState.drone;
+            const detected = Math.hypot(drone.x - contact.x, drone.y - contact.y) < 180 &&
+                Math.abs(drone.altitude - contact.altitude) < 60;
+            if (detected && !gameState.uasAlert) addViolation('Обнаружен другой БАС');
+            gameState.uasAlert = detected;
+        }
+
         function gameLoop() {
             if (!gameState.running) return;
             
             update();
+            if (!gameState.running) return;
             updateMissionTargets();
+            updateMedicalDelivery();
             updateMissionMessage();
             updateDroneModel();
             animateCars();
             updatePlatform();
+            updateUASContact();
             exploreMapping();
             updateCamera();
             renderer.render(scene, camera);
@@ -1154,9 +1364,11 @@
             const drone = gameState.drone;
             const keys = gameState.keys;
             const speed = 2;
+            const previousAltitude = drone.altitude;
             
             if (gameState.failsafe) {
                 failsafeRTH();
+                drone.verticalSpeed = drone.altitude - previousAltitude;
                 checkCollisions();
                 return;
             }
@@ -1192,7 +1404,16 @@
             if (drone.y < 0) drone.y += MAP_H;
             if (drone.y >= MAP_H) drone.y -= MAP_H;
             drone.altitude = Math.max(0, Math.min(200, drone.altitude));
-            
+            drone.verticalSpeed = drone.altitude - previousAltitude;
+            for (const obs of gameState.obstacles) {
+                const overRoof = drone.x > obs.x && drone.x < obs.x + obs.width &&
+                    drone.y > obs.y && drone.y < obs.y + obs.height;
+                if (overRoof && drone.verticalSpeed < 0 &&
+                    previousAltitude >= obs.bHeight && drone.altitude < obs.bHeight) {
+                    drone.altitude = obs.bHeight;
+                }
+            }
+
             if (gameState.windEnabled) {
                 drone.x += Math.sin(gameState.time) * 0.5;
             }
@@ -1211,6 +1432,9 @@
                 }
             }
             
+            checkCollisions();
+            if (!gameState.running) return;
+
             let onRoof = false;
             for (const obs of gameState.obstacles) {
                 if (drone.x > obs.x && drone.x < obs.x + obs.width &&
@@ -1237,8 +1461,6 @@
                 gameState.roofTimer = 0;
                 gameState.roofDone = false;
             }
-            
-            checkCollisions();
         }
         
         function updateDroneModel() {
@@ -1293,9 +1515,16 @@
             const DR = 12;
             
             for (const obs of gameState.obstacles) {
-                if (drone.x > obs.x - DR && drone.x < obs.x + obs.width + DR &&
-                    drone.y > obs.y - DR && drone.y < obs.y + obs.height + DR &&
-                    drone.altitude < obs.bHeight) {
+                const withinDroneRadius = drone.x > obs.x - DR && drone.x < obs.x + obs.width + DR &&
+                    drone.y > obs.y - DR && drone.y < obs.y + obs.height + DR;
+                if (!withinDroneRadius) continue;
+                const overRoof = drone.x > obs.x && drone.x < obs.x + obs.width &&
+                    drone.y > obs.y && drone.y < obs.y + obs.height;
+                const horizontalSpeed = Math.hypot(drone.speedX || 0, drone.speedY || 0);
+                const roofImpact = overRoof && drone.altitude < obs.bHeight + 5 &&
+                    horizontalSpeed > 0 && drone.verticalSpeed >= 0;
+                const sideImpact = !overRoof && drone.altitude < obs.bHeight + 5;
+                if (drone.altitude < obs.bHeight || roofImpact || sideImpact) {
                     endGame('Столкновение с препятствием!');
                     return;
                 }
@@ -1331,16 +1560,43 @@
             const completedMissions = gameState.missionTargets.filter(target => target.completed).length;
             document.getElementById('missionProgress').textContent = completedMissions + '/' + gameState.missionTargets.length;
             document.getElementById('missionList').textContent = gameState.missionTargets.map(target =>
-                (target.completed ? '✓ ' : '• ') + target.icon + ' ' + target.name
+                (target.completed ? '✓ ' : '• ') + target.icon + ' ' + target.name +
+                (target.requiresAction ? ' [Enter+E]' : ' [Enter]')
             ).join('\n');
+            const nearbyMission = gameState.missionTargets
+                .filter(target => !target.completed && target.user &&
+                    Math.hypot(drone.x - target.x, drone.y - target.y) < 120)
+                .sort((a, b) => Math.hypot(drone.x - a.x, drone.y - a.y) -
+                    Math.hypot(drone.x - b.x, drone.y - b.y))[0];
+            const missionBrief = document.getElementById('missionBrief');
+            if (nearbyMission) {
+                missionBrief.textContent = nearbyMission.name + '\n' +
+                    'Пользователь: ' + nearbyMission.user + '\n' +
+                    'Ограничения: ' + nearbyMission.constraints + '\n' +
+                    'Право и этика: ' + nearbyMission.legal + ' ' + nearbyMission.ethics + '\n' +
+                    'Проверка: ' + nearbyMission.experiment + '\n' + nearbyMission.action;
+            } else {
+                missionBrief.textContent = 'Подлети к цветной метке, чтобы увидеть описание.';
+            }
             const roofEl = document.getElementById('roofStatus');
             if (gameState.onRoof) {
                 roofEl.textContent = gameState.roofDone ? 'Готов! Можно лететь' : gameState.roofTimer.toFixed(1) + '/5 с';
             } else {
                 roofEl.textContent = '—';
             }
-            document.getElementById('cargoStatus').textContent = gameState.delivered ? 'Доставлен' : 'На борту';
+            document.getElementById('cargoStatus').textContent = gameState.delivered ?
+                'Новый груз через ' + Math.ceil(gameState.medicalCooldown || 0) + ' с' : 'На борту';
             document.getElementById('violations').textContent = gameState.violations;
+            const uasStatus = document.getElementById('uasStatus');
+            uasStatus.textContent = gameState.uasAlert ? 'Обнаружен!' : 'Нет контакта';
+            if (gameState.uasAlert) {
+                uasStatus.classList.add('danger');
+            } else {
+                uasStatus.classList.remove('danger');
+            }
+            document.getElementById('safetyLog').textContent = (gameState.violationLog || []).slice(-4).map(entry =>
+                Math.floor(entry.time) + ' с: ' + entry.reason
+            ).join('\n');
             document.getElementById('score').textContent = gameState.score;
             document.getElementById('obstacles').textContent = gameState.obstacles.length;
             document.getElementById('landingZones').textContent = gameState.landingZones.length;
@@ -1426,6 +1682,13 @@
                     }
                 }
             }
+
+            if (gameState.uasContact) {
+                g.fillStyle = gameState.uasAlert ? '#ff2222' : '#ffaa00';
+                g.beginPath();
+                g.arc(sx(gameState.uasContact.x), sy(gameState.uasContact.y), 5, 0, Math.PI * 2);
+                g.fill();
+            }
             
             g.save();
             g.translate(sx(gameState.drone.x), sy(gameState.drone.y));
@@ -1442,18 +1705,13 @@
         
         function updateWarnings() {
             const toastBanner = document.getElementById('warningBanner');
-            if (gameState.toast && gameState.time < gameState.toastUntil) {
-                toastBanner.textContent = gameState.toast;
-                toastBanner.classList.remove('hidden');
-                return;
-            }
             const drone = gameState.drone;
             let warning = '';
             
             const distC = Math.hypot(drone.x - MAP_W / 2, drone.y - MAP_H / 2);
             const outside = distC > GEOFENCE_R;
             if (outside && !gameState.wasOutside) {
-                gameState.violations++;
+                addViolation('Выход из geofence');
             }
             gameState.wasOutside = outside;
             if (outside) {
@@ -1462,7 +1720,7 @@
             
             if (drone.altitude > 150) {
                 if (!gameState.wasHigh) {
-                    gameState.violations++;
+                    addViolation('Превышение высоты');
                 }
                 gameState.wasHigh = true;
                 if (!warning) {
@@ -1472,10 +1730,20 @@
                 gameState.wasHigh = false;
             }
             
+            if (gameState.uasAlert) {
+                warning = 'ВНИМАНИЕ: ОБНАРУЖЕН ДРУГОЙ БАС! СНИЗЬ ВЫСОТУ И ПОКИНЬ ЗОНУ';
+            }
+
             if (gameState.failsafe) {
                 warning = 'FAILSAFE: АВТОМАТИЧЕСКИЙ ВОЗВРАТ НА ПОСАДКУ';
             }
             
+            if (gameState.toast && gameState.time < gameState.toastUntil && !warning) {
+                toastBanner.textContent = gameState.toast;
+                toastBanner.classList.remove('hidden');
+                return;
+            }
+
             const banner = document.getElementById('warningBanner');
             if (warning) {
                 banner.textContent = warning;
@@ -1521,8 +1789,17 @@
                         const cy = zone.y + zone.height / 2;
                         const d = Math.hypot(drone.x - cx, drone.y - cy);
                         const pts = d < 15 ? 150 : d < 35 ? 100 : 50;
-                        gameState.score += pts;
-                        endGame(d < 15 ? 'Идеальная посадка на платформу! +150' : 'Посадка на платформу успешна! +' + pts);
+                        if (!zone.landingAwarded) {
+                            gameState.score += pts;
+                            zone.landingAwarded = true;
+                            showMissionMessage(d < 15 ? 'Идеальная посадка на платформу! +150' : 'Посадка на платформу успешна! +' + pts);
+                        } else {
+                            showToast('Платформа уже засчитана. Взлети и вернись для новой попытки');
+                        }
+                        drone.altitude = 0;
+                        drone.speedX = 0;
+                        drone.speedY = 0;
+                        gameState.forwardSpeed = 0;
                     } else {
                         showToast('Снижайся ниже 8 м для посадки на платформу');
                     }
@@ -1536,23 +1813,60 @@
             if (overMed) {
                 if (drone.altitude < 8) {
                     gameState.delivered = true;
+                    gameState.medicalCooldown = 5;
                     cargoGroup.visible = false;
                     const medicalTarget = gameState.missionTargets.find(target => target.id === 'medical');
-                    if (medicalTarget) {
+                    if (medicalTarget && !medicalTarget.completed) {
                         completeMission(medicalTarget);
                     } else {
                         gameState.score += 150;
+                        showMissionMessage('Медицинский груз доставлен! +150');
                     }
-                    endGame('Медицинский груз доставлен! +150');
+                    showToast('Груз доставлен! Новый груз через 5 секунд');
+                    drone.altitude = 0;
+                    drone.speedX = 0;
+                    drone.speedY = 0;
+                    gameState.forwardSpeed = 0;
                 } else {
                     showToast('Снижайся ниже 8 м для доставки груза');
                 }
                 return;
             }
-            if (drone.altitude < 8 && drone.altitude > 0) {
-                endGame('Жёсткая посадка вне зон!');
-            } else if (drone.altitude >= 8) {
-                showToast('Ты не над зоной — лети над зелёной платформой или белым крестом');
+            for (const target of gameState.missionTargets) {
+                if (target.id === 'medical') continue;
+                const distance = Math.hypot(drone.x - target.x, drone.y - target.y);
+                if (distance >= 35) continue;
+                if (drone.altitude >= 8) {
+                    showToast('Снижайся ниже 8 м для посадки на метку');
+                } else if (target.completed) {
+                    showToast('Метка уже выполнена');
+                } else {
+                    landAtMissionTarget(target);
+                }
+                return;
+            }
+            const roof = gameState.obstacles.find(obs =>
+                drone.x > obs.x && drone.x < obs.x + obs.width &&
+                drone.y > obs.y && drone.y < obs.y + obs.height &&
+                drone.altitude >= obs.bHeight && drone.altitude < obs.bHeight + 5
+            );
+            if (roof) {
+                drone.altitude = roof.bHeight;
+                drone.verticalSpeed = 0;
+                drone.speedX = 0;
+                drone.speedY = 0;
+                gameState.forwardSpeed = 0;
+                showToast('Посадка на крышу выполнена. Подожди 5 секунд для зарядки');
+                return;
+            }
+            if (drone.altitude < 8) {
+                drone.altitude = 0;
+                drone.speedX = 0;
+                drone.speedY = 0;
+                gameState.forwardSpeed = 0;
+                showToast('Посадка на траву выполнена');
+            } else {
+                showToast('Снижайся ниже 8 м для посадки на траву');
             }
         }
         
