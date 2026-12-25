@@ -513,7 +513,9 @@
         ));
         cargoGroup.position.y = -5;
         droneModel.add(cargoGroup);
-        scene.add(droneModel);
+        const droneYaw = new THREE.Group();
+        droneYaw.add(droneModel);
+        scene.add(droneYaw);
         
         const minimapCanvas = document.getElementById('minimap');
         const minimapCtx = minimapCanvas.getContext('2d');
@@ -974,8 +976,8 @@
         
         function updateDroneModel() {
             const drone = gameState.drone;
-            droneModel.position.set(drone.x - MAP_W / 2, Math.max(drone.altitude, 1), drone.y - MAP_H / 2);
-            droneModel.rotation.y = -gameState.heading;
+            droneYaw.position.set(drone.x - MAP_W / 2, Math.max(drone.altitude, 1), drone.y - MAP_H / 2);
+            droneYaw.rotation.y = -gameState.heading;
             const targetTilt = -gameState.forwardSpeed * 0.08;
             gameState.droneTilt += (targetTilt - gameState.droneTilt) * 0.1;
             droneModel.rotation.x = gameState.droneTilt;
