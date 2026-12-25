@@ -593,16 +593,16 @@
             for (const car of gameState.cars) {
                 const carGroup = new THREE.Group();
                 const carBody = new THREE.Mesh(
-                    new THREE.BoxGeometry(14, 5, 7),
+                    new THREE.BoxGeometry(20, 7, 10),
                     new THREE.MeshLambertMaterial({ color: car.color })
                 );
-                carBody.position.y = 2.5;
+                carBody.position.y = 3.5;
                 carGroup.add(carBody);
                 const cabin = new THREE.Mesh(
-                    new THREE.BoxGeometry(6, 3, 5),
+                    new THREE.BoxGeometry(8, 4, 7),
                     new THREE.MeshLambertMaterial({ color: 0x223344 })
                 );
-                cabin.position.set(0, 6.5, 0);
+                cabin.position.set(0, 9, 0);
                 carGroup.add(cabin);
                 carGroup.position.set(car.x - MAP_W / 2, 0, car.y - MAP_H / 2);
                 worldGroup.add(carGroup);
@@ -688,14 +688,14 @@
         
         function carBlocked(x, y) {
             for (const obs of gameState.obstacles) {
-                if (x + 8 > obs.x && x - 8 < obs.x + obs.width &&
-                    y + 4 > obs.y && y - 4 < obs.y + obs.height) {
+                if (x + 11 > obs.x && x - 11 < obs.x + obs.width &&
+                    y + 6 > obs.y && y - 6 < obs.y + obs.height) {
                     return true;
                 }
             }
             for (const shop of gameState.shops) {
-                if (x + 8 > shop.x - 25 && x - 8 < shop.x + 25 &&
-                    y + 4 > shop.y - 20 && y - 4 < shop.y + 20) {
+                if (x + 11 > shop.x - 25 && x - 11 < shop.x + 25 &&
+                    y + 6 > shop.y - 20 && y - 6 < shop.y + 20) {
                     return true;
                 }
             }
