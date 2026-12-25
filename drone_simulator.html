@@ -317,8 +317,8 @@
                             <li><strong>W / ↑</strong> — Вперёд, <strong>S / ↓</strong> — Назад</li>
                             <li><strong>A / ←</strong> — Поворот влево, <strong>D / →</strong> — Поворот вправо</li>
                             <li><strong>Пробел</strong> — Выше, <strong>Shift</strong> — Ниже</li>
-                            <li><strong>Enter</strong> — Посадка / доставка груза</li>
-                            <li><strong>E</strong> — выполнить научную миссию или взять пробу</li>
+                            <li><strong>Enter</strong> — Посадка / активация метки / доставка груза</li>
+                            <li><strong>E</strong> — выполнить научную миссию после посадки</li>
                             <li><strong>Камера</strong> — вид FPV / Сверху</li>
                         </ul>
                         <h3 style="margin-top:15px;">Миссии:</h3>
@@ -326,7 +326,7 @@
                             <li>Лети через точки маршрута на крышах зданий</li>
                             <li>Безопасно зависни над крышей и подожди 5 секунд — дрон зарядится; удар о крышу — авария</li>
                             <li>Доставь груз в белую зону с красным крестом</li>
-                            <li>Цветные метки дают бонусы; научные миссии выполняются клавишей E, медицина — Enter</li>
+                            <li>Для всех меток нужна посадка ниже 8 м и Enter; после посадки научную миссию выполняй E</li>
                             <li>Карта зациклена — можно лететь бесконечно</li>
                             <li>Не выходи за красную зону geofencing на карте</li>
                             <li>При заряде &lt;20% включится failsafe-автовозврат</li>
@@ -482,46 +482,43 @@
         const MISSION_BRIEFS = {
             people: {
                 user: 'Спасательная служба: поиск условного пострадавшего.',
-                constraints: 'Только искусственная метка; без съёмки реальных людей.',
+                constraints: 'Приземлись на метке ниже 8 м; только искусственная метка, без съёмки реальных людей.',
                 legal: 'Симуляция. Реальные полёты требуют разрешений и уведомлений.',
                 ethics: 'Не использовать для слежки; не собирать личные данные.',
-                experiment: 'Проверить обнаружение метки и фиксацию результата в симуляторе.',
-                action: 'E — зафиксировать находку',
+                experiment: 'Проверить посадку, обнаружение метки и фиксацию результата в симуляторе.',
+                action: 'Enter — посадка, затем E — зафиксировать находку',
                 completionMessage: 'Поиск людей: условный пострадавший найден',
                 requiresAction: true
             },
             animals: {
                 user: 'Исследователь дикой природы: наблюдение без вмешательства.',
-                constraints: 'Держись на высоте не ниже 20 м и не приближайся к объекту.',
+                constraints: 'Приземлись на искусственной платформе ниже 8 м; реальных животных не приближай.',
                 legal: 'Симуляция с искусственным объектом; реальная съёмка требует разрешений.',
                 ethics: 'Не беспокоить животных и не использовать данные для охоты.',
-                experiment: 'Проверить наблюдение с безопасной высоты и отсутствие вмешательства.',
-                action: 'E — начать наблюдение',
+                experiment: 'Проверить посадку, наблюдение с платформы и отсутствие вмешательства.',
+                action: 'Enter — посадка, затем E — наблюдение',
                 completionMessage: 'Наблюдение за животными: данные собраны без вмешательства',
-                requiresAction: true,
-                minAltitude: 20
+                requiresAction: true
             },
             samples: {
                 user: 'Экологическая лаборатория: получение образца воды или воздуха.',
-                constraints: 'Снижайся ниже 15 м; образец искусственный, без реального забора.',
+                constraints: 'Приземлись ниже 8 м; образец искусственный, без реального забора.',
                 legal: 'Симуляция. Реальный забор требует согласования с владельцем территории.',
                 ethics: 'Не загрязняй природные объекты; используй только симулированный образец.',
                 experiment: 'Проверить посадку над меткой, сбор пробы и фиксацию результата.',
-                action: 'E — взять пробу',
+                action: 'Enter — посадка, затем E — взять пробу',
                 completionMessage: 'Проба воды/воздуха: симулированный образец получен',
-                requiresAction: true,
-                maxAltitude: 15
+                requiresAction: true
             },
             archaeology: {
                 user: 'Археолог: бесконтактная разведка условного объекта.',
-                constraints: 'Снижайся ниже 40 м; раскопки и прикосновения запрещены.',
+                constraints: 'Приземлись ниже 8 м; раскопки и прикосновения запрещены.',
                 legal: 'Симуляция. Реальные работы требуют разрешения владельца и экспертов.',
                 ethics: 'Не повреждать культурный объект и не публиковать его точные координаты.',
                 experiment: 'Проверить бесконтактное сканирование метки в симуляторе.',
-                action: 'E — провести разведку',
+                action: 'Enter — посадка, затем E — провести разведку',
                 completionMessage: 'Археологическая разведка: объект зафиксирован бесконтактно',
-                requiresAction: true,
-                maxAltitude: 40
+                requiresAction: true
             },
             medical: {
                 user: 'Медицинская служба: доставка условного груза первой необходимости.',
@@ -1164,10 +1161,9 @@
         function updateMissionTargets() {
             const drone = gameState.drone;
             for (const target of gameState.missionTargets) {
-                if (target.completed || target.requiresLanding || target.requiresAction) continue;
-                if (Math.hypot(drone.x - target.x, drone.y - target.y) < 45) {
-                    completeMission(target);
-                }
+                const distance = Math.hypot(drone.x - target.x, drone.y - target.y);
+                target.nearby = !target.completed && distance < 35;
+                if (target.completed || !target.nearby || drone.altitude > 0) target.landed = false;
             }
         }
 
@@ -1179,24 +1175,34 @@
             for (const target of gameState.missionTargets) {
                 if (target.completed || !target.requiresAction) continue;
                 const distance = Math.hypot(drone.x - target.x, drone.y - target.y);
-                if (distance < 60 && distance < nearestDistance) {
+                if (distance < 35 && distance < nearestDistance) {
                     nearest = target;
                     nearestDistance = distance;
                 }
             }
             if (!nearest) {
-                showToast('Подлети к метке научной миссии и нажми E');
+                showToast('Подлети к метке научной миссии и приземлись');
                 return;
             }
-            if (nearest.minAltitude !== undefined && drone.altitude < nearest.minAltitude) {
-                showToast('Для наблюдения поднимись выше ' + nearest.minAltitude + ' м');
-                return;
-            }
-            if (nearest.maxAltitude !== undefined && drone.altitude > nearest.maxAltitude) {
-                showToast('Для миссии снизь высоту до ' + nearest.maxAltitude + ' м');
+            if (!nearest.landed || drone.altitude !== 0) {
+                showToast('Сначала приземлись на метку: Enter ниже 8 м');
                 return;
             }
             completeMission(nearest);
+        }
+
+        function landAtMissionTarget(target) {
+            const drone = gameState.drone;
+            drone.altitude = 0;
+            drone.speedX = 0;
+            drone.speedY = 0;
+            gameState.forwardSpeed = 0;
+            target.landed = true;
+            if (target.requiresAction) {
+                showToast('Посадка выполнена. Нажми E: ' + target.action);
+            } else {
+                completeMission(target);
+            }
         }
 
         function updateMissionMessage() {
@@ -1524,7 +1530,7 @@
             document.getElementById('missionProgress').textContent = completedMissions + '/' + gameState.missionTargets.length;
             document.getElementById('missionList').textContent = gameState.missionTargets.map(target =>
                 (target.completed ? '✓ ' : '• ') + target.icon + ' ' + target.name +
-                (target.requiresAction ? ' [E]' : target.requiresLanding ? ' [Enter]' : '')
+                (target.requiresAction ? ' [Enter+E]' : ' [Enter]')
             ).join('\n');
             const nearbyMission = gameState.missionTargets
                 .filter(target => !target.completed && target.user &&
@@ -1776,6 +1782,19 @@
                     endGame('Медицинский груз доставлен! +150');
                 } else {
                     showToast('Снижайся ниже 8 м для доставки груза');
+                }
+                return;
+            }
+            for (const target of gameState.missionTargets) {
+                if (target.id === 'medical') continue;
+                const distance = Math.hypot(drone.x - target.x, drone.y - target.y);
+                if (distance >= 35) continue;
+                if (drone.altitude >= 8) {
+                    showToast('Снижайся ниже 8 м для посадки на метку');
+                } else if (target.completed) {
+                    showToast('Метка уже выполнена');
+                } else {
+                    landAtMissionTarget(target);
                 }
                 return;
             }
