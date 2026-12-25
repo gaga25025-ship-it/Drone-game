@@ -648,6 +648,8 @@
             time: 0,
             missionMessage: '',
             missionMessageUntil: 0,
+            toast: '',
+            toastUntil: 0,
             windEnabled: false,
             cameraTopDown: false,
             keys: {}
@@ -1439,6 +1441,12 @@
         }
         
         function updateWarnings() {
+            const toastBanner = document.getElementById('warningBanner');
+            if (gameState.toast && gameState.time < gameState.toastUntil) {
+                toastBanner.textContent = gameState.toast;
+                toastBanner.classList.remove('hidden');
+                return;
+            }
             const drone = gameState.drone;
             let warning = '';
             
@@ -1496,40 +1504,55 @@
             event.target.textContent = 'Ветер: ' + (gameState.windEnabled ? 'On' : 'Off');
         }
         
+        function showToast(msg) {
+            gameState.toast = msg;
+            gameState.toastUntil = gameState.time + 2.5;
+        }
+
         function attemptLanding() {
             if (gameState.failsafe) return;
             const drone = gameState.drone;
             for (const zone of gameState.landingZones) {
-                if (drone.x > zone.x && drone.x < zone.x + zone.width &&
-                    drone.y > zone.y && drone.y < zone.y + zone.height &&
-                    drone.altitude < 5) {
-                    const cx = zone.x + zone.width / 2;
-                    const cy = zone.y + zone.height / 2;
-                    const d = Math.hypot(drone.x - cx, drone.y - cy);
-                    const pts = d < 15 ? 150 : d < 35 ? 100 : 50;
-                    gameState.score += pts;
-                    endGame(d < 15 ? 'Идеальная посадка! +150' : 'Посадка успешна! +' + pts);
+                const overZone = drone.x > zone.x && drone.x < zone.x + zone.width &&
+                    drone.y > zone.y && drone.y < zone.y + zone.height;
+                if (overZone) {
+                    if (drone.altitude < 8) {
+                        const cx = zone.x + zone.width / 2;
+                        const cy = zone.y + zone.height / 2;
+                        const d = Math.hypot(drone.x - cx, drone.y - cy);
+                        const pts = d < 15 ? 150 : d < 35 ? 100 : 50;
+                        gameState.score += pts;
+                        endGame(d < 15 ? 'Идеальная посадка на платформу! +150' : 'Посадка на платформу успешна! +' + pts);
+                    } else {
+                        showToast('Снижайся ниже 8 м для посадки на платформу');
+                    }
                     return;
                 }
             }
             const mz = gameState.medicalZone;
-            if (!gameState.delivered &&
+            const overMed = !gameState.delivered &&
                 drone.x > mz.x - mz.size / 2 && drone.x < mz.x + mz.size / 2 &&
-                drone.y > mz.y - mz.size / 2 && drone.y < mz.y + mz.size / 2 &&
-                drone.altitude < 5) {
-                gameState.delivered = true;
-                cargoGroup.visible = false;
-                const medicalTarget = gameState.missionTargets.find(target => target.id === 'medical');
-                if (medicalTarget) {
-                    completeMission(medicalTarget);
+                drone.y > mz.y - mz.size / 2 && drone.y < mz.y + mz.size / 2;
+            if (overMed) {
+                if (drone.altitude < 8) {
+                    gameState.delivered = true;
+                    cargoGroup.visible = false;
+                    const medicalTarget = gameState.missionTargets.find(target => target.id === 'medical');
+                    if (medicalTarget) {
+                        completeMission(medicalTarget);
+                    } else {
+                        gameState.score += 150;
+                    }
+                    endGame('Медицинский груз доставлен! +150');
                 } else {
-                    gameState.score += 150;
+                    showToast('Снижайся ниже 8 м для доставки груза');
                 }
-                endGame('Медицинский груз доставлен! +150');
                 return;
             }
-            if (drone.altitude < 5 && drone.altitude > 0) {
+            if (drone.altitude < 8 && drone.altitude > 0) {
                 endGame('Жёсткая посадка вне зон!');
+            } else if (drone.altitude >= 8) {
+                showToast('Ты не над зоной — лети над зелёной платформой или белым крестом');
             }
         }
         
