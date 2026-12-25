@@ -282,7 +282,7 @@
         <div id="gameArea">
             <div id="canvasWrapper">
                 <div id="warningBanner" class="hidden"></div>
-                <canvas id="minimap" width="220" height="220"></canvas>
+                <canvas id="minimap" width="260" height="260"></canvas>
                 
                 <div id="startScreen">
                     <h2>Добро пожаловать, пилот!</h2>
@@ -406,9 +406,29 @@
     </div>
     
     <script>
-        const MAP_W = 800;
-        const MAP_H = 600;
+        const MAP_W = 1600;
+        const MAP_H = 1200;
+        const ROAD_W = 40;
         const wrapper = document.getElementById('canvasWrapper');
+        
+        const roadXs = [];
+        for (let x = 200; x < MAP_W; x += 200) roadXs.push(x);
+        const roadYs = [];
+        for (let y = 150; y < MAP_H; y += 150) roadYs.push(y);
+        
+        function makeBlocks(roads, mapSize) {
+            const blocks = [];
+            let prev = 20;
+            for (const r of roads) {
+                const start = r - ROAD_W / 2 - 10;
+                if (start - prev > 40) blocks.push([prev, start]);
+                prev = r + ROAD_W / 2 + 10;
+            }
+            if (mapSize - 20 - prev > 40) blocks.push([prev, mapSize - 20]);
+            return blocks;
+        }
+        const blockXs = makeBlocks(roadXs, MAP_W);
+        const blockYs = makeBlocks(roadYs, MAP_H);
         
         const scene = new THREE.Scene();
         scene.background = new THREE.Color(0x8fc3e8);
@@ -602,8 +622,6 @@
             gameState.cars = [];
             gameState.route = [];
             
-            const blockXs = [[20, 160], [240, 360], [440, 560], [640, 780]];
-            const blockYs = [[20, 110], [190, 260], [340, 410], [490, 580]];
             const randBlock = (w, h) => {
                 const bx = blockXs[Math.floor(Math.random() * blockXs.length)];
                 const by = blockYs[Math.floor(Math.random() * blockYs.length)];
@@ -612,36 +630,37 @@
                     y: by[0] + Math.random() * Math.max(1, by[1] - by[0] - h)
                 };
             };
-            for (let i = 0; i < 8; i++) {
+            for (let i = 0; i < 16; i++) {
                 const w = 40 + Math.random() * 50;
                 const d = 40 + Math.random() * 50;
                 const pos = randBlock(w, d);
                 gameState.obstacles.push({ x: pos.x, y: pos.y, width: w, height: d, bHeight: 50 + (w + d) / 2 });
             }
             
+            const lzx = blockXs[blockXs.length - 1];
+            const lzy = blockYs[blockYs.length - 1];
             gameState.landingZones.push({
-                x: 440,
-                y: 490,
-                width: 120,
-                height: 80,
+                x: lzx[0] + 5,
+                y: lzy[0] + 5,
+                width: Math.min(100, lzx[1] - lzx[0] - 10),
+                height: Math.min(70, lzy[1] - lzy[0] - 10),
                 active: true
             });
+            gameState.medicalZone = { x: blockXs[0][0] + 40, y: blockYs[0][0] + 40, size: 60 };
             
             const shopColors = [0xffaa00, 0xff6688, 0x66ccff, 0x99ff66];
-            for (let i = 0; i < 4; i++) {
+            for (let i = 0; i < 8; i++) {
                 const pos = randBlock(50, 40);
-                gameState.shops.push({ x: pos.x, y: pos.y, color: shopColors[i] });
+                gameState.shops.push({ x: pos.x, y: pos.y, color: shopColors[i % shopColors.length] });
             }
             
             const carColors = [0xff4444, 0xffaa00, 0x4488ff, 0xffffff, 0xff88cc, 0x44ff88];
-            const roadXs = [200, 400, 600];
-            const roadYs = [150, 300, 450];
-            for (let i = 0; i < 8; i++) {
+            for (let i = 0; i < 16; i++) {
                 const vertical = i % 2 === 0;
                 gameState.cars.push({
                     vertical: vertical,
-                    x: vertical ? roadXs[Math.floor(i / 2) % 3] : Math.random() * MAP_W,
-                    y: vertical ? Math.random() * MAP_H : roadYs[Math.floor(i / 2) % 3],
+                    x: vertical ? roadXs[Math.floor(i / 2) % roadXs.length] : Math.random() * MAP_W,
+                    y: vertical ? Math.random() * MAP_H : roadYs[Math.floor(i / 2) % roadYs.length],
                     speed: (Math.random() > 0.5 ? 1 : -1) * (1 + Math.random() * 2),
                     color: carColors[i % carColors.length]
                 });
@@ -659,7 +678,7 @@
             scene.remove(worldGroup);
             worldGroup = new THREE.Group();
             
-            for (const ry of [150, 300, 450]) {
+            for (const ry of roadYs) {
                 const road = new THREE.Mesh(
                     new THREE.PlaneGeometry(MAP_W, 40),
                     new THREE.MeshLambertMaterial({ color: 0x3a3a3a })
@@ -675,7 +694,7 @@
                 line.position.set(0, 0.8, ry - MAP_H / 2);
                 worldGroup.add(line);
             }
-            for (const rx of [200, 400, 600]) {
+            for (const rx of roadXs) {
                 const road = new THREE.Mesh(
                     new THREE.PlaneGeometry(40, MAP_H),
                     new THREE.MeshLambertMaterial({ color: 0x3a3a3a })
@@ -911,8 +930,7 @@
             
             if (gameState.routeIndex < gameState.route.length) {
                 const wp = gameState.route[gameState.routeIndex];
-                if (Math.hypot(drone.x - wp.x, drone.y - wp.y) < 40 &&
-                    drone.altitude >= wp.roof && drone.altitude < wp.roof + 6) {
+                if (Math.hypot(drone.x - wp.x, drone.y - wp.y) < 45) {
                     wp.mesh.material.color.set(0x555555);
                     gameState.routeIndex++;
                     gameState.score += 20;
@@ -1068,7 +1086,7 @@
         
         function updateMinimap() {
             const g = minimapCtx;
-            const S = 220;
+            const S = 260;
             const sx = x => x / MAP_W * S;
             const sy = y => y / MAP_H * S;
             
