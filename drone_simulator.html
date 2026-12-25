@@ -254,8 +254,8 @@
                         <ul>
                             <li><strong>W / ↑</strong> — Вперёд, <strong>S / ↓</strong> — Назад</li>
                             <li><strong>A / ←</strong> — Влево, <strong>D / →</strong> — Вправо</li>
-                            <li><strong>R</strong> — Набрать высоту, <strong>F</strong> — Снизиться</li>
-                            <li><strong>Пробел</strong> — Посадка (в зелёной зоне)</li>
+                            <li><strong>Пробел</strong> — Выше, <strong>Shift</strong> — Ниже</li>
+                            <li><strong>Enter</strong> — Посадка (в зелёной зоне)</li>
                             <li><strong>Кнопка «Камера»</strong> — вид FPV / Сверху</li>
                         </ul>
                     </div>
@@ -379,6 +379,22 @@
         let worldGroup = new THREE.Group();
         scene.add(worldGroup);
         
+        const droneModel = new THREE.Group();
+        droneModel.add(new THREE.Mesh(
+            new THREE.BoxGeometry(10, 3, 12),
+            new THREE.MeshLambertMaterial({ color: 0x00d4ff })
+        ));
+        const rotors = [];
+        const rotorGeo = new THREE.CylinderGeometry(3.5, 3.5, 0.6, 12);
+        const rotorMat = new THREE.MeshLambertMaterial({ color: 0x222233 });
+        for (const [dx, dz] of [[-7, -7], [7, -7], [-7, 7], [7, 7]]) {
+            const rotor = new THREE.Mesh(rotorGeo, rotorMat);
+            rotor.position.set(dx, 1.5, dz);
+            droneModel.add(rotor);
+            rotors.push(rotor);
+        }
+        scene.add(droneModel);
+        
         let gameState = {
             running: false,
             drone: {
@@ -392,6 +408,9 @@
             },
             obstacles: [],
             landingZones: [],
+            shops: [],
+            cars: [],
+            droneTilt: 0,
             score: 0,
             time: 0,
             windEnabled: false,
@@ -414,6 +433,8 @@
             gameState.keys[e.key.toLowerCase()] = true;
             if (e.key === ' ') {
                 e.preventDefault();
+            }
+            if (e.key === 'Enter') {
                 attemptLanding();
             }
         });
@@ -470,6 +491,27 @@
                 active: true
             });
             
+            gameState.shops = [];
+            const shopColors = [0xffaa00, 0xff6688, 0x66ccff, 0x99ff66];
+            for (let i = 0; i < 4; i++) {
+                gameState.shops.push({
+                    x: Math.random() * (MAP_W - 100) + 50,
+                    y: Math.random() * (MAP_H - 100) + 50,
+                    color: shopColors[i]
+                });
+            }
+            
+            gameState.cars = [];
+            const carColors = [0xff4444, 0xffaa00, 0x4488ff, 0xffffff, 0xff88cc, 0x44ff88];
+            for (let i = 0; i < 8; i++) {
+                gameState.cars.push({
+                    x: Math.random() * MAP_W,
+                    y: 80 + Math.random() * (MAP_H - 160),
+                    speed: (Math.random() > 0.5 ? 1 : -1) * (1 + Math.random() * 2),
+                    color: carColors[i % carColors.length]
+                });
+            }
+            
             buildWorld();
         }
         
@@ -505,6 +547,43 @@
                 worldGroup.add(mesh);
             }
             
+            for (const shop of gameState.shops) {
+                const shopGroup = new THREE.Group();
+                const shopBuilding = new THREE.Mesh(
+                    new THREE.BoxGeometry(50, 18, 40),
+                    new THREE.MeshLambertMaterial({ color: 0xd9c9a3 })
+                );
+                shopBuilding.position.y = 9;
+                shopGroup.add(shopBuilding);
+                const sign = new THREE.Mesh(
+                    new THREE.BoxGeometry(50, 5, 2),
+                    new THREE.MeshLambertMaterial({ color: shop.color })
+                );
+                sign.position.set(0, 20, 20);
+                shopGroup.add(sign);
+                shopGroup.position.set(shop.x - MAP_W / 2, 0, shop.y - MAP_H / 2);
+                worldGroup.add(shopGroup);
+            }
+            
+            for (const car of gameState.cars) {
+                const carGroup = new THREE.Group();
+                const carBody = new THREE.Mesh(
+                    new THREE.BoxGeometry(9, 3, 4),
+                    new THREE.MeshLambertMaterial({ color: car.color })
+                );
+                carBody.position.y = 1.5;
+                carGroup.add(carBody);
+                const cabin = new THREE.Mesh(
+                    new THREE.BoxGeometry(4, 2, 3.5),
+                    new THREE.MeshLambertMaterial({ color: 0x223344 })
+                );
+                cabin.position.set(0, 4, 0);
+                carGroup.add(cabin);
+                carGroup.position.set(car.x - MAP_W / 2, 0, car.y - MAP_H / 2);
+                worldGroup.add(carGroup);
+                car.mesh = carGroup;
+            }
+            
             scene.add(worldGroup);
         }
         
@@ -512,6 +591,8 @@
             if (!gameState.running) return;
             
             update();
+            updateDroneModel();
+            animateCars();
             updateCamera();
             renderer.render(scene, camera);
             updateUI();
@@ -550,11 +631,11 @@
             } else {
                 drone.speedX *= 0.9;
             }
-            if (keys['r']) {
+            if (keys[' ']) {
                 drone.altitude += 1;
                 drone.battery -= 0.05;
             }
-            if (keys['f']) {
+            if (keys['shift']) {
                 drone.altitude -= 1;
             }
             
@@ -569,6 +650,28 @@
             checkCollisions();
         }
         
+        function updateDroneModel() {
+            const drone = gameState.drone;
+            droneModel.position.set(drone.x - MAP_W / 2, Math.max(drone.altitude, 1), drone.y - MAP_H / 2);
+            const targetTilt = drone.speedY * 0.08;
+            gameState.droneTilt += (targetTilt - gameState.droneTilt) * 0.1;
+            droneModel.rotation.x = gameState.droneTilt;
+            for (const rotor of rotors) {
+                rotor.rotation.y += 0.6;
+            }
+        }
+        
+        function animateCars() {
+            for (const car of gameState.cars) {
+                if (!car.mesh) continue;
+                car.x += car.speed;
+                if (car.x > MAP_W + 20) car.x = -20;
+                if (car.x < -20) car.x = MAP_W + 20;
+                car.mesh.position.x = car.x - MAP_W / 2;
+                car.mesh.rotation.y = car.speed > 0 ? 0 : Math.PI;
+            }
+        }
+        
         function updateCamera() {
             const drone = gameState.drone;
             const wx = drone.x - MAP_W / 2;
@@ -579,8 +682,8 @@
                 camera.lookAt(wx, 0, wz);
             } else {
                 const h = Math.max(drone.altitude, 2);
-                camera.position.set(wx, h, wz);
-                camera.lookAt(wx, h, wz - 100);
+                camera.position.set(wx, h + 12, wz + 32);
+                camera.lookAt(wx, h, wz - 15);
             }
         }
         
