@@ -1004,6 +1004,17 @@
                     return;
                 }
             }
+            
+            for (const car of gameState.cars) {
+                const halfX = car.vertical ? 7 : 15;
+                const halfY = car.vertical ? 15 : 7;
+                if (drone.x > car.x - halfX && drone.x < car.x + halfX &&
+                    drone.y > car.y - halfY && drone.y < car.y + halfY &&
+                    drone.altitude < 15) {
+                    endGame('Столкновение с машиной!');
+                    return;
+                }
+            }
         }
         
         function updateUI() {
