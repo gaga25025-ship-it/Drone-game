@@ -323,10 +323,10 @@
                         </ul>
                         <h3 style="margin-top:15px;">Миссии:</h3>
                         <ul>
-                            <li>Лети через точки маршрута на крышах зданий</li>
+                            <li>Приземляйся на точки маршрута на крышах зданий</li>
                             <li>Садись на крышу или траву через Enter; на крыше подожди 5 секунд для зарядки. Удар со стеной или машиной — авария</li>
                             <li>Доставь груз в белую зону с красным крестом; игра продолжится, новый груз появится через 5 секунд</li>
-                            <li>Для всех меток нужна посадка ниже 8 м и Enter; после посадки научную миссию выполняй E</li>
+                            <li>Для цветных меток нужна посадка ниже 8 м и Enter; точки маршрута — посадка на крышу. Научные миссии после посадки выполняй E</li>
                             <li>Карта зациклена — можно лететь бесконечно</li>
                             <li>Не выходи за красную зону geofencing на карте</li>
                             <li>При заряде &lt;20% включится failsafe-автовозврат</li>
@@ -899,7 +899,7 @@
             
             for (let i = 0; i < 5; i++) {
                 const b = gameState.obstacles[i];
-                gameState.route.push({ x: b.x + b.width / 2, y: b.y + b.height / 2, roof: b.bHeight });
+                gameState.route.push({ x: b.x + b.width / 2, y: b.y + b.height / 2, roof: b.bHeight, width: b.width, height: b.height });
             }
             
             const medicalPosition = findOpenMissionPosition(45, 0);
@@ -1420,7 +1420,11 @@
             
             if (gameState.routeIndex < gameState.route.length) {
                 const wp = gameState.route[gameState.routeIndex];
-                if (Math.hypot(drone.x - wp.x, drone.y - wp.y) < 45) {
+                const distance = Math.hypot(drone.x - wp.x, drone.y - wp.y);
+                const horizontalSpeed = Math.hypot(drone.speedX || 0, drone.speedY || 0);
+                const overRoof = drone.x > wp.x - wp.width / 2 && drone.x < wp.x + wp.width / 2 &&
+                    drone.y > wp.y - wp.height / 2 && drone.y < wp.y + wp.height / 2;
+                if (overRoof && distance < 25 && Math.abs(drone.altitude - wp.roof) < 0.01 && horizontalSpeed === 0) {
                     wp.mesh.material.color.set(0x555555);
                     gameState.routeIndex++;
                     gameState.score += 20;
