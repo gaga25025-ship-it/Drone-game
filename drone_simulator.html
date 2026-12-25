@@ -458,13 +458,19 @@
             new THREE.MeshLambertMaterial({ color: 0x00d4ff })
         ));
         const rotors = [];
-        const rotorGeo = new THREE.CylinderGeometry(3.5, 3.5, 0.6, 12);
         const rotorMat = new THREE.MeshLambertMaterial({ color: 0x222233 });
+        const bladeMat = new THREE.MeshLambertMaterial({ color: 0xcccccc });
         for (const [dx, dz] of [[-7, -7], [7, -7], [-7, 7], [7, 7]]) {
-            const rotor = new THREE.Mesh(rotorGeo, rotorMat);
-            rotor.position.set(dx, 1.5, dz);
-            droneModel.add(rotor);
-            rotors.push(rotor);
+            const rotorGroup = new THREE.Group();
+            rotorGroup.position.set(dx, 1.5, dz);
+            rotorGroup.add(new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 1, 8), rotorMat));
+            for (let b = 0; b < 2; b++) {
+                const blade = new THREE.Mesh(new THREE.BoxGeometry(14, 0.4, 2), bladeMat);
+                blade.rotation.y = b * Math.PI / 2;
+                rotorGroup.add(blade);
+            }
+            droneModel.add(rotorGroup);
+            rotors.push(rotorGroup);
         }
         
         const cargoGroup = new THREE.Group();
@@ -481,7 +487,6 @@
             new THREE.MeshLambertMaterial({ color: 0xff0000 })
         ));
         cargoGroup.position.y = -5;
-        droneModel.add(cargoGroup);
         scene.add(droneModel);
         
         const minimapCanvas = document.getElementById('minimap');
@@ -506,7 +511,7 @@
             routeIndex: 0,
             objects: [],
             foundCount: 0,
-            medicalZone: { x: 100, y: 100, size: 70 },
+            medicalZone: { x: 90, y: 70, size: 70 },
             delivered: false,
             failsafe: false,
             violations: 0,
@@ -590,18 +595,26 @@
             gameState.route = [];
             gameState.objects = [];
             
+            const blockXs = [[20, 160], [240, 360], [440, 560], [640, 780]];
+            const blockYs = [[20, 110], [190, 260], [340, 410], [490, 580]];
+            const randBlock = (w, h) => {
+                const bx = blockXs[Math.floor(Math.random() * blockXs.length)];
+                const by = blockYs[Math.floor(Math.random() * blockYs.length)];
+                return {
+                    x: bx[0] + Math.random() * Math.max(1, bx[1] - bx[0] - w),
+                    y: by[0] + Math.random() * Math.max(1, by[1] - by[0] - h)
+                };
+            };
             for (let i = 0; i < 8; i++) {
-                gameState.obstacles.push({
-                    x: Math.random() * (MAP_W - 120) + 60,
-                    y: Math.random() * (MAP_H - 120) + 60,
-                    width: 40 + Math.random() * 50,
-                    height: 40 + Math.random() * 50
-                });
+                const w = 40 + Math.random() * 50;
+                const h = 40 + Math.random() * 50;
+                const pos = randBlock(w, h);
+                gameState.obstacles.push({ x: pos.x, y: pos.y, width: w, height: h });
             }
             
             gameState.landingZones.push({
-                x: MAP_W / 2 - 60,
-                y: MAP_H - 120,
+                x: 440,
+                y: 490,
                 width: 120,
                 height: 80,
                 active: true
@@ -609,18 +622,19 @@
             
             const shopColors = [0xffaa00, 0xff6688, 0x66ccff, 0x99ff66];
             for (let i = 0; i < 4; i++) {
-                gameState.shops.push({
-                    x: Math.random() * (MAP_W - 100) + 50,
-                    y: Math.random() * (MAP_H - 100) + 50,
-                    color: shopColors[i]
-                });
+                const pos = randBlock(50, 40);
+                gameState.shops.push({ x: pos.x, y: pos.y, color: shopColors[i] });
             }
             
             const carColors = [0xff4444, 0xffaa00, 0x4488ff, 0xffffff, 0xff88cc, 0x44ff88];
+            const roadXs = [200, 400, 600];
+            const roadYs = [150, 300, 450];
             for (let i = 0; i < 8; i++) {
+                const vertical = i % 2 === 0;
                 gameState.cars.push({
-                    x: Math.random() * MAP_W,
-                    y: 80 + Math.random() * (MAP_H - 160),
+                    vertical: vertical,
+                    x: vertical ? roadXs[Math.floor(i / 2) % 3] : Math.random() * MAP_W,
+                    y: vertical ? Math.random() * MAP_H : roadYs[Math.floor(i / 2) % 3],
                     speed: (Math.random() > 0.5 ? 1 : -1) * (1 + Math.random() * 2),
                     color: carColors[i % carColors.length]
                 });
@@ -647,6 +661,39 @@
         function buildWorld() {
             scene.remove(worldGroup);
             worldGroup = new THREE.Group();
+            
+            for (const ry of [150, 300, 450]) {
+                const road = new THREE.Mesh(
+                    new THREE.PlaneGeometry(MAP_W, 40),
+                    new THREE.MeshLambertMaterial({ color: 0x3a3a3a })
+                );
+                road.rotation.x = -Math.PI / 2;
+                road.position.set(0, 0.5, ry - MAP_H / 2);
+                worldGroup.add(road);
+                const line = new THREE.Mesh(
+                    new THREE.PlaneGeometry(MAP_W, 2),
+                    new THREE.MeshBasicMaterial({ color: 0xcccccc })
+                );
+                line.rotation.x = -Math.PI / 2;
+                line.position.set(0, 0.8, ry - MAP_H / 2);
+                worldGroup.add(line);
+            }
+            for (const rx of [200, 400, 600]) {
+                const road = new THREE.Mesh(
+                    new THREE.PlaneGeometry(40, MAP_H),
+                    new THREE.MeshLambertMaterial({ color: 0x3a3a3a })
+                );
+                road.rotation.x = -Math.PI / 2;
+                road.position.set(rx - MAP_W / 2, 0.5, 0);
+                worldGroup.add(road);
+                const line = new THREE.Mesh(
+                    new THREE.PlaneGeometry(2, MAP_H),
+                    new THREE.MeshBasicMaterial({ color: 0xcccccc })
+                );
+                line.rotation.x = -Math.PI / 2;
+                line.position.set(rx - MAP_W / 2, 0.8, 0);
+                worldGroup.add(line);
+            }
             
             for (const obs of gameState.obstacles) {
                 const h = 50 + (obs.width + obs.height) / 2;
@@ -712,6 +759,7 @@
                 cabin.position.set(0, 12.5, 0);
                 carGroup.add(cabin);
                 carGroup.position.set(car.x - MAP_W / 2, 0, car.y - MAP_H / 2);
+                if (car.vertical) carGroup.rotation.y = Math.PI / 2;
                 worldGroup.add(carGroup);
                 car.mesh = carGroup;
             }
@@ -909,35 +957,22 @@
             }
         }
         
-        function carBlocked(x, y) {
-            for (const obs of gameState.obstacles) {
-                if (x + 16 > obs.x && x - 16 < obs.x + obs.width &&
-                    y + 8 > obs.y && y - 8 < obs.y + obs.height) {
-                    return true;
-                }
-            }
-            for (const shop of gameState.shops) {
-                if (x + 16 > shop.x - 25 && x - 16 < shop.x + 25 &&
-                    y + 8 > shop.y - 20 && y - 8 < shop.y + 20) {
-                    return true;
-                }
-            }
-            return false;
-        }
-        
         function animateCars() {
             for (const car of gameState.cars) {
                 if (!car.mesh) continue;
-                const nextX = car.x + car.speed;
-                if (carBlocked(nextX, car.y)) {
-                    car.speed = -car.speed;
+                if (car.vertical) {
+                    car.y += car.speed;
+                    if (car.y > MAP_H + 20) car.y = -20;
+                    if (car.y < -20) car.y = MAP_H + 20;
+                    car.mesh.position.z = car.y - MAP_H / 2;
+                    car.mesh.rotation.y = car.speed > 0 ? Math.PI / 2 : -Math.PI / 2;
                 } else {
-                    car.x = nextX;
+                    car.x += car.speed;
+                    if (car.x > MAP_W + 20) car.x = -20;
+                    if (car.x < -20) car.x = MAP_W + 20;
+                    car.mesh.position.x = car.x - MAP_W / 2;
+                    car.mesh.rotation.y = car.speed > 0 ? 0 : Math.PI;
                 }
-                if (car.x > MAP_W + 20) car.x = -20;
-                if (car.x < -20) car.x = MAP_W + 20;
-                car.mesh.position.x = car.x - MAP_W / 2;
-                car.mesh.rotation.y = car.speed > 0 ? 0 : Math.PI;
             }
         }
         
