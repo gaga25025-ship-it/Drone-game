@@ -324,8 +324,8 @@
                         <h3 style="margin-top:15px;">Миссии:</h3>
                         <ul>
                             <li>Лети через точки маршрута на крышах зданий</li>
-                            <li>Безопасно зависни над крышей и подожди 5 секунд — дрон зарядится; удар о крышу — авария</li>
-                            <li>Доставь груз в белую зону с красным крестом</li>
+                            <li>Садись на крышу или траву через Enter; на крыше подожди 5 секунд для зарядки. Удар со стеной или машиной — авария</li>
+                            <li>Доставь груз в белую зону с красным крестом; игра продолжится, новый груз появится через 5 секунд</li>
                             <li>Для всех меток нужна посадка ниже 8 м и Enter; после посадки научную миссию выполняй E</li>
                             <li>Карта зациклена — можно лететь бесконечно</li>
                             <li>Не выходи за красную зону geofencing на карте</li>
@@ -715,6 +715,7 @@
             roofDone: false,
             medicalZone: { x: 90, y: 70, size: 70 },
             delivered: false,
+            medicalCooldown: 0,
             failsafe: false,
             violations: 0,
             violationLog: [],
@@ -802,6 +803,7 @@
             gameState.roofTimer = 0;
             gameState.roofDone = false;
             gameState.delivered = false;
+            gameState.medicalCooldown = 0;
             gameState.failsafe = false;
             gameState.violations = 0;
             gameState.violationLog = [];
@@ -1165,6 +1167,11 @@
                 target.nearby = !target.completed && distance < 35;
                 if (target.completed || !target.nearby || drone.altitude > 0) target.landed = false;
             }
+            for (const zone of gameState.landingZones || []) {
+                const overZone = drone.x > zone.x && drone.x < zone.x + zone.width &&
+                    drone.y > zone.y && drone.y < zone.y + zone.height;
+                if (!overZone || drone.altitude > 0) zone.landingAwarded = false;
+            }
         }
 
         function performMissionAction() {
@@ -1210,6 +1217,21 @@
                 gameState.missionMessage = '';
                 document.getElementById('missionBanner').classList.add('hidden');
             }
+        }
+
+        function updateMedicalDelivery() {
+            if (!gameState.delivered) return;
+            gameState.medicalCooldown = Math.max(0, (gameState.medicalCooldown || 0) - 0.016);
+            if (gameState.medicalCooldown > 0) return;
+            gameState.delivered = false;
+            cargoGroup.visible = true;
+            const target = gameState.missionTargets.find(item => item.id === 'medical');
+            if (target) {
+                target.completed = false;
+                target.landed = false;
+                if (target.mesh) target.mesh.visible = true;
+            }
+            showMissionMessage('Новый медицинский груз готов');
         }
 
         function updatePlatform() {
@@ -1270,6 +1292,7 @@
             update();
             if (!gameState.running) return;
             updateMissionTargets();
+            updateMedicalDelivery();
             updateMissionMessage();
             updateDroneModel();
             animateCars();
@@ -1382,7 +1405,15 @@
             if (drone.y >= MAP_H) drone.y -= MAP_H;
             drone.altitude = Math.max(0, Math.min(200, drone.altitude));
             drone.verticalSpeed = drone.altitude - previousAltitude;
-            
+            for (const obs of gameState.obstacles) {
+                const overRoof = drone.x > obs.x && drone.x < obs.x + obs.width &&
+                    drone.y > obs.y && drone.y < obs.y + obs.height;
+                if (overRoof && drone.verticalSpeed < 0 &&
+                    previousAltitude >= obs.bHeight && drone.altitude < obs.bHeight) {
+                    drone.altitude = obs.bHeight;
+                }
+            }
+
             if (gameState.windEnabled) {
                 drone.x += Math.sin(gameState.time) * 0.5;
             }
@@ -1491,7 +1522,7 @@
                     drone.y > obs.y && drone.y < obs.y + obs.height;
                 const horizontalSpeed = Math.hypot(drone.speedX || 0, drone.speedY || 0);
                 const roofImpact = overRoof && drone.altitude < obs.bHeight + 5 &&
-                    ((drone.altitude <= obs.bHeight && drone.verticalSpeed < 0) || horizontalSpeed > 0);
+                    horizontalSpeed > 0 && drone.verticalSpeed >= 0;
                 const sideImpact = !overRoof && drone.altitude < obs.bHeight + 5;
                 if (drone.altitude < obs.bHeight || roofImpact || sideImpact) {
                     endGame('Столкновение с препятствием!');
@@ -1553,7 +1584,8 @@
             } else {
                 roofEl.textContent = '—';
             }
-            document.getElementById('cargoStatus').textContent = gameState.delivered ? 'Доставлен' : 'На борту';
+            document.getElementById('cargoStatus').textContent = gameState.delivered ?
+                'Новый груз через ' + Math.ceil(gameState.medicalCooldown || 0) + ' с' : 'На борту';
             document.getElementById('violations').textContent = gameState.violations;
             const uasStatus = document.getElementById('uasStatus');
             uasStatus.textContent = gameState.uasAlert ? 'Обнаружен!' : 'Нет контакта';
@@ -1757,8 +1789,17 @@
                         const cy = zone.y + zone.height / 2;
                         const d = Math.hypot(drone.x - cx, drone.y - cy);
                         const pts = d < 15 ? 150 : d < 35 ? 100 : 50;
-                        gameState.score += pts;
-                        endGame(d < 15 ? 'Идеальная посадка на платформу! +150' : 'Посадка на платформу успешна! +' + pts);
+                        if (!zone.landingAwarded) {
+                            gameState.score += pts;
+                            zone.landingAwarded = true;
+                            showMissionMessage(d < 15 ? 'Идеальная посадка на платформу! +150' : 'Посадка на платформу успешна! +' + pts);
+                        } else {
+                            showToast('Платформа уже засчитана. Взлети и вернись для новой попытки');
+                        }
+                        drone.altitude = 0;
+                        drone.speedX = 0;
+                        drone.speedY = 0;
+                        gameState.forwardSpeed = 0;
                     } else {
                         showToast('Снижайся ниже 8 м для посадки на платформу');
                     }
@@ -1772,14 +1813,20 @@
             if (overMed) {
                 if (drone.altitude < 8) {
                     gameState.delivered = true;
+                    gameState.medicalCooldown = 5;
                     cargoGroup.visible = false;
                     const medicalTarget = gameState.missionTargets.find(target => target.id === 'medical');
-                    if (medicalTarget) {
+                    if (medicalTarget && !medicalTarget.completed) {
                         completeMission(medicalTarget);
                     } else {
                         gameState.score += 150;
+                        showMissionMessage('Медицинский груз доставлен! +150');
                     }
-                    endGame('Медицинский груз доставлен! +150');
+                    showToast('Груз доставлен! Новый груз через 5 секунд');
+                    drone.altitude = 0;
+                    drone.speedX = 0;
+                    drone.speedY = 0;
+                    gameState.forwardSpeed = 0;
                 } else {
                     showToast('Снижайся ниже 8 м для доставки груза');
                 }
@@ -1798,10 +1845,28 @@
                 }
                 return;
             }
-            if (drone.altitude < 8 && drone.altitude > 0) {
-                endGame('Жёсткая посадка вне зон!');
-            } else if (drone.altitude >= 8) {
-                showToast('Ты не над зоной — лети над зелёной платформой или белым крестом');
+            const roof = gameState.obstacles.find(obs =>
+                drone.x > obs.x && drone.x < obs.x + obs.width &&
+                drone.y > obs.y && drone.y < obs.y + obs.height &&
+                drone.altitude >= obs.bHeight && drone.altitude < obs.bHeight + 5
+            );
+            if (roof) {
+                drone.altitude = roof.bHeight;
+                drone.verticalSpeed = 0;
+                drone.speedX = 0;
+                drone.speedY = 0;
+                gameState.forwardSpeed = 0;
+                showToast('Посадка на крышу выполнена. Подожди 5 секунд для зарядки');
+                return;
+            }
+            if (drone.altitude < 8) {
+                drone.altitude = 0;
+                drone.speedX = 0;
+                drone.speedY = 0;
+                gameState.forwardSpeed = 0;
+                showToast('Посадка на траву выполнена');
+            } else {
+                showToast('Снижайся ниже 8 м для посадки на траву');
             }
         }
         
