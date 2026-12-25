@@ -302,6 +302,7 @@
                             <li>На крыше здания подожди 5 секунд — дрон зарядится</li>
                             <li>Доставь груз в белую зону с красным крестом</li>
                             <li>Карта зациклена — можно лететь бесконечно</li>
+                            <li>Не выходи за красную зону geofencing на карте</li>
                             <li>При заряде &lt;20% включится failsafe-автовозврат</li>
                         </ul>
                     </div>
@@ -409,6 +410,7 @@
         const MAP_W = 1600;
         const MAP_H = 1200;
         const ROAD_W = 40;
+        const GEOFENCE_R = 700;
         const wrapper = document.getElementById('canvasWrapper');
         
         const roadXs = [];
@@ -544,6 +546,7 @@
             delivered: false,
             failsafe: false,
             violations: 0,
+            wasOutside: false,
             wasHigh: false,
             droneTilt: 0,
             heading: 0,
@@ -1095,6 +1098,12 @@
             g.fillStyle = '#0a1a0a';
             g.fillRect(0, 0, S, S);
             
+            g.strokeStyle = '#ff4444';
+            g.lineWidth = 1;
+            g.beginPath();
+            g.arc(sx(MAP_W / 2), sy(MAP_H / 2), GEOFENCE_R / MAP_W * S, 0, Math.PI * 2);
+            g.stroke();
+            
             const lz = gameState.landingZones[0];
             if (lz) {
                 g.fillStyle = '#00ff88';
@@ -1128,6 +1137,16 @@
         function updateWarnings() {
             const drone = gameState.drone;
             let warning = '';
+            
+            const distC = Math.hypot(drone.x - MAP_W / 2, drone.y - MAP_H / 2);
+            const outside = distC > GEOFENCE_R;
+            if (outside && !gameState.wasOutside) {
+                gameState.violations++;
+            }
+            gameState.wasOutside = outside;
+            if (outside) {
+                warning = 'ВНИМАНИЕ: ВЫХОД ИЗ ЗОНЫ ПОЛЁТОВ (geofencing)!';
+            }
             
             if (drone.altitude > 150) {
                 if (!gameState.wasHigh) {
