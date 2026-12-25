@@ -298,10 +298,10 @@
                         </ul>
                         <h3 style="margin-top:15px;">Миссии:</h3>
                         <ul>
-                            <li>Лети через точки маршрута (жёлтые столбы)</li>
+                            <li>Лети через точки маршрута на крышах зданий</li>
                             <li>На крыше здания подожди 5 секунд — дрон зарядится</li>
                             <li>Доставь груз в белую зону с красным крестом</li>
-                            <li>Не выходи за красную зону geofencing</li>
+                            <li>Карта зациклена — можно лететь бесконечно</li>
                             <li>При заряде &lt;20% включится failsafe-автовозврат</li>
                         </ul>
                     </div>
@@ -408,7 +408,6 @@
     <script>
         const MAP_W = 800;
         const MAP_H = 600;
-        const GEOFENCE_R = 360;
         const wrapper = document.getElementById('canvasWrapper');
         
         const scene = new THREE.Scene();
@@ -523,7 +522,6 @@
             delivered: false,
             failsafe: false,
             violations: 0,
-            wasOutside: false,
             wasHigh: false,
             droneTilt: 0,
             heading: 0,
@@ -650,14 +648,8 @@
             }
             
             for (let i = 0; i < 5; i++) {
-                let pos, tries = 0;
-                do {
-                    pos = randBlock(20, 20);
-                    tries++;
-                } while (tries < 20 && gameState.obstacles.some(o =>
-                    pos.x + 10 > o.x && pos.x + 10 < o.x + o.width &&
-                    pos.y + 10 > o.y && pos.y + 10 < o.y + o.height));
-                gameState.route.push({ x: pos.x + 10, y: pos.y + 10 });
+                const b = gameState.obstacles[i];
+                gameState.route.push({ x: b.x + b.width / 2, y: b.y + b.height / 2, roof: b.bHeight });
             }
             
             buildWorld();
@@ -795,7 +787,7 @@
                     new THREE.CylinderGeometry(6, 6, 50, 12),
                     new THREE.MeshLambertMaterial({ color: i === 0 ? 0x00ff88 : 0xffaa00 })
                 );
-                mesh.position.set(wp.x - MAP_W / 2, 25, wp.y - MAP_H / 2);
+                mesh.position.set(wp.x - MAP_W / 2, wp.roof + 25, wp.y - MAP_H / 2);
                 worldGroup.add(mesh);
                 wp.mesh = mesh;
             });
@@ -858,8 +850,10 @@
                 drone.altitude -= 1;
             }
             
-            drone.x = Math.max(20, Math.min(MAP_W - 20, drone.x));
-            drone.y = Math.max(20, Math.min(MAP_H - 20, drone.y));
+            if (drone.x < 0) drone.x += MAP_W;
+            if (drone.x >= MAP_W) drone.x -= MAP_W;
+            if (drone.y < 0) drone.y += MAP_H;
+            if (drone.y >= MAP_H) drone.y -= MAP_H;
             drone.altitude = Math.max(0, drone.altitude);
             
             if (dist < 30 && drone.altitude <= 2) {
@@ -905,8 +899,10 @@
                 drone.altitude -= 1;
             }
             
-            drone.x = Math.max(20, Math.min(MAP_W - 20, drone.x));
-            drone.y = Math.max(20, Math.min(MAP_H - 20, drone.y));
+            if (drone.x < 0) drone.x += MAP_W;
+            if (drone.x >= MAP_W) drone.x -= MAP_W;
+            if (drone.y < 0) drone.y += MAP_H;
+            if (drone.y >= MAP_H) drone.y -= MAP_H;
             drone.altitude = Math.max(0, Math.min(200, drone.altitude));
             
             if (gameState.windEnabled) {
@@ -915,7 +911,8 @@
             
             if (gameState.routeIndex < gameState.route.length) {
                 const wp = gameState.route[gameState.routeIndex];
-                if (Math.hypot(drone.x - wp.x, drone.y - wp.y) < 40) {
+                if (Math.hypot(drone.x - wp.x, drone.y - wp.y) < 40 &&
+                    drone.altitude >= wp.roof && drone.altitude < wp.roof + 6) {
                     wp.mesh.material.color.set(0x555555);
                     gameState.routeIndex++;
                     gameState.score += 20;
@@ -1078,12 +1075,6 @@
             g.fillStyle = '#0a1a0a';
             g.fillRect(0, 0, S, S);
             
-            g.strokeStyle = '#ff4444';
-            g.lineWidth = 1;
-            g.beginPath();
-            g.arc(sx(MAP_W / 2), sy(MAP_H / 2), GEOFENCE_R / MAP_W * S, 0, Math.PI * 2);
-            g.stroke();
-            
             const lz = gameState.landingZones[0];
             if (lz) {
                 g.fillStyle = '#00ff88';
@@ -1117,16 +1108,6 @@
         function updateWarnings() {
             const drone = gameState.drone;
             let warning = '';
-            
-            const distC = Math.hypot(drone.x - MAP_W / 2, drone.y - MAP_H / 2);
-            const outside = distC > GEOFENCE_R;
-            if (outside && !gameState.wasOutside) {
-                gameState.violations++;
-            }
-            gameState.wasOutside = outside;
-            if (outside) {
-                warning = 'ВНИМАНИЕ: ВЫХОД ИЗ ЗОНЫ ПОЛЁТОВ!';
-            }
             
             if (drone.altitude > 150) {
                 if (!gameState.wasHigh) {
