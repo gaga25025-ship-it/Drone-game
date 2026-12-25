@@ -711,6 +711,9 @@
             gameState.heading = 0;
             gameState.droneTilt = 0;
             gameState.forwardSpeed = 0;
+            gameState.missionMessage = '';
+            gameState.missionMessageUntil = 0;
+            document.getElementById('missionBanner').classList.add('hidden');
             cargoGroup.visible = true;
             startGame();
         }
