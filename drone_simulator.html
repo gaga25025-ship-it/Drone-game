@@ -299,7 +299,7 @@
                         <h3 style="margin-top:15px;">Миссии:</h3>
                         <ul>
                             <li>Лети через точки маршрута (жёлтые столбы)</li>
-                            <li>Найди оранжевые объекты на земле</li>
+                            <li>На крыше здания подожди 5 секунд — дрон зарядится</li>
                             <li>Доставь груз в белую зону с красным крестом</li>
                             <li>Не выходи за красную зону geofencing</li>
                             <li>При заряде &lt;20% включится failsafe-автовозврат</li>
@@ -354,8 +354,8 @@
                         <span class="stat-value" id="routeProgress">0/5</span>
                     </div>
                     <div class="stat">
-                        <span class="stat-label">Обнаружено:</span>
-                        <span class="stat-value" id="foundProgress">0/6</span>
+                        <span class="stat-label">На крыше:</span>
+                        <span class="stat-value" id="roofStatus">—</span>
                     </div>
                     <div class="stat">
                         <span class="stat-label">Груз:</span>
@@ -516,8 +516,9 @@
             cars: [],
             route: [],
             routeIndex: 0,
-            objects: [],
-            foundCount: 0,
+            onRoof: false,
+            roofTimer: 0,
+            roofDone: false,
             medicalZone: { x: 90, y: 70, size: 70 },
             delivered: false,
             failsafe: false,
@@ -583,7 +584,9 @@
             gameState.score = 0;
             gameState.time = 0;
             gameState.routeIndex = 0;
-            gameState.foundCount = 0;
+            gameState.onRoof = false;
+            gameState.roofTimer = 0;
+            gameState.roofDone = false;
             gameState.delivered = false;
             gameState.failsafe = false;
             gameState.violations = 0;
@@ -600,7 +603,6 @@
             gameState.shops = [];
             gameState.cars = [];
             gameState.route = [];
-            gameState.objects = [];
             
             const blockXs = [[20, 160], [240, 360], [440, 560], [640, 780]];
             const blockYs = [[20, 110], [190, 260], [340, 410], [490, 580]];
@@ -650,11 +652,6 @@
             for (let i = 0; i < 5; i++) {
                 const pos = randBlock(20, 20);
                 gameState.route.push({ x: pos.x + 10, y: pos.y + 10 });
-            }
-            
-            for (let i = 0; i < 6; i++) {
-                const pos = randBlock(20, 20);
-                gameState.objects.push({ x: pos.x + 10, y: pos.y + 10, found: false });
             }
             
             buildWorld();
@@ -797,16 +794,6 @@
                 wp.mesh = mesh;
             });
             
-            gameState.objects.forEach(o => {
-                const mesh = new THREE.Mesh(
-                    new THREE.ConeGeometry(5, 12, 12),
-                    new THREE.MeshLambertMaterial({ color: 0xff6600 })
-                );
-                mesh.position.set(o.x - MAP_W / 2, 6, o.y - MAP_H / 2);
-                worldGroup.add(mesh);
-                o.mesh = mesh;
-            });
-            
             scene.add(worldGroup);
         }
         
@@ -823,7 +810,9 @@
             updateWarnings();
             
             gameState.time += 0.016;
-            gameState.drone.battery -= 0.02;
+            if (!gameState.onRoof) {
+                gameState.drone.battery -= 0.02;
+            }
             
             if (gameState.drone.battery < 20 && !gameState.failsafe) {
                 gameState.failsafe = true;
@@ -932,16 +921,31 @@
                 }
             }
             
-            for (const o of gameState.objects) {
-                if (!o.found && Math.hypot(drone.x - o.x, drone.y - o.y) < 40 && drone.altitude < 80) {
-                    o.found = true;
-                    o.mesh.material.color.set(0x00ff88);
-                    gameState.foundCount++;
-                    gameState.score += 10;
-                    if (gameState.foundCount === gameState.objects.length) {
-                        gameState.score += 100;
-                    }
+            let onRoof = false;
+            for (const obs of gameState.obstacles) {
+                if (drone.x > obs.x && drone.x < obs.x + obs.width &&
+                    drone.y > obs.y && drone.y < obs.y + obs.height &&
+                    drone.altitude >= obs.bHeight && drone.altitude < obs.bHeight + 5) {
+                    onRoof = true;
+                    break;
                 }
+            }
+            if (onRoof) {
+                if (!gameState.onRoof) {
+                    gameState.onRoof = true;
+                    gameState.roofTimer = 0;
+                    gameState.roofDone = false;
+                }
+                gameState.roofTimer += 0.016;
+                drone.battery = Math.min(100, drone.battery + 0.1);
+                if (gameState.roofTimer >= 5 && !gameState.roofDone) {
+                    gameState.roofDone = true;
+                    gameState.score += 50;
+                }
+            } else {
+                gameState.onRoof = false;
+                gameState.roofTimer = 0;
+                gameState.roofDone = false;
             }
             
             checkCollisions();
@@ -1026,7 +1030,12 @@
             document.getElementById('posY').textContent = Math.round(drone.y);
             document.getElementById('battery').textContent = Math.round(drone.battery) + '%';
             document.getElementById('routeProgress').textContent = gameState.routeIndex + '/' + gameState.route.length;
-            document.getElementById('foundProgress').textContent = gameState.foundCount + '/' + gameState.objects.length;
+            const roofEl = document.getElementById('roofStatus');
+            if (gameState.onRoof) {
+                roofEl.textContent = gameState.roofDone ? 'Готов! Можно лететь' : gameState.roofTimer.toFixed(1) + '/5 с';
+            } else {
+                roofEl.textContent = '—';
+            }
             document.getElementById('cargoStatus').textContent = gameState.delivered ? 'Доставлен' : 'На борту';
             document.getElementById('violations').textContent = gameState.violations;
             document.getElementById('score').textContent = gameState.score;
@@ -1083,15 +1092,6 @@
                 g.beginPath();
                 g.arc(sx(wp.x), sy(wp.y), 3, 0, Math.PI * 2);
                 g.fill();
-            });
-            
-            gameState.objects.forEach(o => {
-                if (o.found) {
-                    g.fillStyle = '#00ff88';
-                    g.beginPath();
-                    g.arc(sx(o.x), sy(o.y), 2, 0, Math.PI * 2);
-                    g.fill();
-                }
             });
             
             g.save();
